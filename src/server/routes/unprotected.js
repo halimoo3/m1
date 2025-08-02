@@ -79,6 +79,16 @@ const CreateUnprotectedRoutes = (redisClient) => {
     }
   });
 
+  router.get('/networks/supported', (req, res) => {
+    try {
+      const networks = getSupportedNetworks();
+      res.json(networks);
+    } catch (error) {
+      console.error('[BACKEND] Error fetching supported networks:', error);
+      res.status(500).json({ error: 'Failed to fetch supported networks' });
+    }
+  });
+
 
   return router;
 }
