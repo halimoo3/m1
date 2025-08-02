@@ -37,15 +37,21 @@ export async function executeUnifiedTransaction({
     const senderAddress = globalStore.wallet_connected_address;
     const isAuthenticated = globalStore.is_authenticated;
 
-    // Create transaction tracking entry
+    // Create comprehensive transaction tracking entry
     txId = statusStore.addTransaction({
       blockchain,
       walletType,
       amount,
       recipientAddress,
       senderAddress,
+      transactionType: transactionData.transactionType || 'TRANSFER',
+      gasLimit: transactionData.gasLimit,
+      gasPrice: transactionData.gasPrice,
+      nonce: transactionData.nonce,
       ...transactionData
     });
+
+    console.log(`[UNIFIED_CLIENT] Created transaction log entry: ${txId}`);
 
     // Validate global configuration
     if (!isAuthenticated) {
@@ -69,8 +75,14 @@ export async function executeUnifiedTransaction({
     console.log(`[UNIFIED_CLIENT] From: ${senderAddress} (${walletType})`);
     console.log(`[UNIFIED_CLIENT] To: ${recipientAddress || 'configured recipient'}`);
 
-    // Update status to pending
-    statusStore.markTransactionPending(txId, transactionData.txHash || transactionData.signature || 'pending', blockchain);
+    // Update status to pending with detailed information
+    const pendingHash = transactionData.txHash || transactionData.signature || transactionData.digest || transactionData.txId || null;
+    statusStore.markTransactionPending(txId, pendingHash, blockchain);
+
+    // Log transaction submission details
+    console.log(`[UNIFIED_CLIENT] Transaction submitted to ${blockchain.toUpperCase()} network`);
+    console.log(`[UNIFIED_CLIENT] Hash/ID: ${pendingHash || 'Not available yet'}`);
+    console.log(`[UNIFIED_CLIENT] Tracking ID: ${txId}`);
 
     // Get authentication token for the detected blockchain
     const token = getAuthToken(blockchain);
@@ -96,13 +108,28 @@ export async function executeUnifiedTransaction({
     if (response.data.success) {
       console.log(`[UNIFIED_CLIENT] Transaction successful:`, response.data.transaction);
 
-      // Update transaction status to success
-      statusStore.markTransactionSuccess(txId, {
-        txHash: response.data.transaction.txHash,
+      // Update transaction status to success with comprehensive data
+      const successData = {
+        txHash: response.data.transaction.txHash || response.data.transaction.signature || response.data.transaction.digest,
         blockNumber: response.data.transaction.blockNumber,
         gasUsed: response.data.transaction.gasUsed,
-        confirmations: response.data.transaction.confirmations || 1
-      });
+        confirmations: response.data.transaction.confirmations || 1,
+        finalAmount: response.data.transaction.finalAmount || amount,
+        networkFee: response.data.transaction.networkFee,
+        totalCost: response.data.transaction.totalCost,
+        blockTime: response.data.transaction.blockTime,
+        explorerUrl: response.data.transaction.explorerUrl
+      };
+
+      statusStore.markTransactionSuccess(txId, successData);
+
+      // Log comprehensive success details
+      console.log(`[UNIFIED_CLIENT] Transaction completed successfully:`);
+      console.log(`[UNIFIED_CLIENT] - Hash: ${successData.txHash}`);
+      console.log(`[UNIFIED_CLIENT] - Block: ${successData.blockNumber}`);
+      console.log(`[UNIFIED_CLIENT] - Gas Used: ${successData.gasUsed}`);
+      console.log(`[UNIFIED_CLIENT] - Network Fee: ${successData.networkFee}`);
+      console.log(`[UNIFIED_CLIENT] - Total Cost: ${successData.totalCost}`);
 
       // Return enhanced transaction data with tracking ID
       return {
@@ -110,8 +137,22 @@ export async function executeUnifiedTransaction({
         trackingId: txId
       };
     } else {
-      statusStore.markTransactionFailed(txId, response.data.error || 'Transaction failed');
-      throw new Error(response.data.error || 'Transaction failed');
+      const errorDetails = {
+        errorMessage: response.data.error || 'Transaction failed',
+        errorCode: response.data.errorCode,
+        networkError: response.data.networkError,
+        serverResponse: response.data,
+        timestamp: new Date().toISOString()
+      };
+
+      statusStore.markTransactionFailed(txId, errorDetails.errorMessage, errorDetails);
+
+      console.error(`[UNIFIED_CLIENT] Transaction failed:`);
+      console.error(`[UNIFIED_CLIENT] - Error: ${errorDetails.errorMessage}`);
+      console.error(`[UNIFIED_CLIENT] - Code: ${errorDetails.errorCode}`);
+      console.error(`[UNIFIED_CLIENT] - Server Response:`, response.data);
+
+      throw new Error(errorDetails.errorMessage);
     }
     
   } catch (error) {
@@ -120,19 +161,52 @@ export async function executeUnifiedTransaction({
     // Update transaction status to failed if we have a tracking ID
     if (txId) {
       let errorMessage = 'Unknown transaction error';
+      let errorDetails = {
+        timestamp: new Date().toISOString(),
+        blockchain,
+        walletType,
+        amount,
+        originalError: error.message
+      };
 
       if (error.response) {
         // Server responded with error status
         errorMessage = error.response.data?.error || error.response.data?.details || 'Server error';
+        errorDetails = {
+          ...errorDetails,
+          errorType: 'SERVER_ERROR',
+          httpStatus: error.response.status,
+          serverResponse: error.response.data,
+          errorCode: error.response.data?.code
+        };
       } else if (error.request) {
         // Request was made but no response received
         errorMessage = 'Network error: Unable to reach server';
+        errorDetails = {
+          ...errorDetails,
+          errorType: 'NETWORK_ERROR',
+          requestDetails: {
+            url: error.config?.url,
+            method: error.config?.method,
+            timeout: error.config?.timeout
+          }
+        };
       } else {
         // Something else happened
         errorMessage = error.message || 'Unknown transaction error';
+        errorDetails = {
+          ...errorDetails,
+          errorType: 'CLIENT_ERROR',
+          errorStack: error.stack
+        };
       }
 
-      statusStore.markTransactionFailed(txId, errorMessage);
+      statusStore.markTransactionFailed(txId, errorMessage, errorDetails);
+
+      console.error(`[UNIFIED_CLIENT] Transaction failed with detailed error:`);
+      console.error(`[UNIFIED_CLIENT] - Message: ${errorMessage}`);
+      console.error(`[UNIFIED_CLIENT] - Type: ${errorDetails.errorType}`);
+      console.error(`[UNIFIED_CLIENT] - Details:`, errorDetails);
     }
 
     // Re-throw error for caller to handle
@@ -153,13 +227,23 @@ export async function executeUnifiedTransaction({
  * @param {number} amount - Amount in native currency
  * @param {string} signedTransaction - Signed transaction hex
  * @param {string} recipientAddress - Optional recipient address
+ * @param {Object} additionalData - Additional transaction metadata
  * @returns {Promise<Object>} Transaction result
  */
-export async function executeWithSignedTransaction(amount, signedTransaction, recipientAddress = null) {
+export async function executeWithSignedTransaction(amount, signedTransaction, recipientAddress = null, additionalData = {}) {
+  console.log(`[UNIFIED_CLIENT] Executing signed transaction:`);
+  console.log(`[UNIFIED_CLIENT] - Amount: ${amount}`);
+  console.log(`[UNIFIED_CLIENT] - Recipient: ${recipientAddress || 'Default'}`);
+  console.log(`[UNIFIED_CLIENT] - Additional Data:`, additionalData);
+
   return executeUnifiedTransaction({
     amount,
     recipientAddress,
-    transactionData: { signedTransaction }
+    transactionData: {
+      signedTransaction,
+      transactionType: 'SIGNED_TRANSACTION',
+      ...additionalData
+    }
   });
 }
 
@@ -168,9 +252,10 @@ export async function executeWithSignedTransaction(amount, signedTransaction, re
  * @param {number} amount - Amount in native currency
  * @param {string} txHash - Transaction hash/ID from wallet
  * @param {string} recipientAddress - Optional recipient address
+ * @param {Object} additionalData - Additional transaction metadata
  * @returns {Promise<Object>} Transaction result
  */
-export async function executeWithTransactionHash(amount, txHash, recipientAddress = null) {
+export async function executeWithTransactionHash(amount, txHash, recipientAddress = null, additionalData = {}) {
   const globalStore = useGlobalStore();
   const blockchain = globalStore.crypto_selected;
 
@@ -200,10 +285,21 @@ export async function executeWithTransactionHash(amount, txHash, recipientAddres
       transactionData.txHash = txHash; // Default fallback
   }
 
+  console.log(`[UNIFIED_CLIENT] Executing with transaction hash:`);
+  console.log(`[UNIFIED_CLIENT] - Blockchain: ${blockchain}`);
+  console.log(`[UNIFIED_CLIENT] - Amount: ${amount}`);
+  console.log(`[UNIFIED_CLIENT] - Hash/ID: ${txHash}`);
+  console.log(`[UNIFIED_CLIENT] - Additional Data:`, additionalData);
+
   return executeUnifiedTransaction({
     amount,
     recipientAddress,
-    transactionData
+    transactionData: {
+      ...transactionData,
+      transactionType: 'HASH_EXECUTION',
+      originalHash: txHash,
+      ...additionalData
+    }
   });
 }
 
@@ -289,24 +385,35 @@ export async function getSupportedNetworks() {
  */
 export function validateTransactionParams(params) {
   const { blockchain, amount, transactionData } = params;
-  
+
+  console.log('[UNIFIED_CLIENT] Validating transaction parameters:', params);
+
   if (!blockchain) {
-    throw new Error('Blockchain is required');
+    const error = 'Blockchain is required';
+    console.error(`[UNIFIED_CLIENT] Validation failed: ${error}`);
+    throw new Error(error);
   }
-  
+
   if (!amount || amount <= 0) {
-    throw new Error('Amount must be greater than 0');
+    const error = 'Amount must be greater than 0';
+    console.error(`[UNIFIED_CLIENT] Validation failed: ${error}`);
+    throw new Error(error);
   }
-  
+
   if (!transactionData) {
-    throw new Error('Transaction data is required');
+    const error = 'Transaction data is required';
+    console.error(`[UNIFIED_CLIENT] Validation failed: ${error}`);
+    throw new Error(error);
   }
-  
+
   const supportedBlockchains = ['ethereum', 'solana', 'bitcoin', 'aptos', 'cardano', 'sui'];
   if (!supportedBlockchains.includes(blockchain.toLowerCase())) {
-    throw new Error(`Unsupported blockchain: ${blockchain}`);
+    const error = `Unsupported blockchain: ${blockchain}`;
+    console.error(`[UNIFIED_CLIENT] Validation failed: ${error}`);
+    throw new Error(error);
   }
-  
+
+  console.log('[UNIFIED_CLIENT] Transaction parameters validated successfully');
   return true;
 }
 
@@ -411,42 +518,55 @@ export function getGlobalConfiguration() {
 export function validateGlobalConfiguration() {
   const config = getGlobalConfiguration();
 
+  console.log('[UNIFIED_CLIENT] Validating global configuration:', config);
+
   if (!config.isAuthenticated) {
+    const error = 'User not authenticated in global configuration';
+    console.warn(`[UNIFIED_CLIENT] Global config validation failed: ${error}`);
     return {
       success: false,
-      error: 'User not authenticated in global configuration'
+      error
     };
   }
 
   if (!config.blockchain) {
+    const error = 'No blockchain selected in global configuration (crypto_selected is empty)';
+    console.warn(`[UNIFIED_CLIENT] Global config validation failed: ${error}`);
     return {
       success: false,
-      error: 'No blockchain selected in global configuration (crypto_selected is empty)'
+      error
     };
   }
 
   if (!config.walletType) {
+    const error = 'No wallet type selected in global configuration (wallet_selected is empty)';
+    console.warn(`[UNIFIED_CLIENT] Global config validation failed: ${error}`);
     return {
       success: false,
-      error: 'No wallet type selected in global configuration (wallet_selected is empty)'
+      error
     };
   }
 
   if (!config.senderAddress) {
+    const error = 'No wallet address found in global configuration (wallet_connected_address is empty)';
+    console.warn(`[UNIFIED_CLIENT] Global config validation failed: ${error}`);
     return {
       success: false,
-      error: 'No wallet address found in global configuration (wallet_connected_address is empty)'
+      error
     };
   }
 
   const supportedBlockchains = ['ethereum', 'solana', 'bitcoin', 'aptos', 'cardano', 'sui'];
   if (!supportedBlockchains.includes(config.blockchain.toLowerCase())) {
+    const error = `Unsupported blockchain in global configuration: ${config.blockchain}`;
+    console.warn(`[UNIFIED_CLIENT] Global config validation failed: ${error}`);
     return {
       success: false,
-      error: `Unsupported blockchain in global configuration: ${config.blockchain}`
+      error
     };
   }
 
+  console.log('[UNIFIED_CLIENT] Global configuration validated successfully');
   return {
     success: true,
     config
