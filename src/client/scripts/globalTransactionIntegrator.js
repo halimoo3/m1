@@ -3,7 +3,7 @@
 // Bridges existing blockchain transaction functions with unified handler
 ////////////////////////////////////////////////////////////////////////
 
-import { executeUnifiedTransaction, getGlobalConfiguration, validateGlobalConfiguration } from './unifiedTransactionClient.js';
+import { executeUnifiedTransaction, getGlobalConfiguration, validateGlobalConfiguration, getWalletProviderFromGlobal } from './unifiedTransactionClient.js';
 import { sendTransactionsEthereum } from './chains/ethereum.js';
 import { sendTransactionsAptos } from './chains/aptos.js';
 
