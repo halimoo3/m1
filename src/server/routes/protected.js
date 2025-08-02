@@ -93,6 +93,68 @@ const CreateProtectedRoutes = (redisClient) => {
     }
   });
 
+  // Unified Transaction Handler Endpoint
+  router.post('/transaction/execute', authLimiter, async (req, res) => {
+    try {
+      const {
+        blockchain,
+        recipientAddress,
+        amount,
+        walletType,
+        transactionData // Contains signed transaction or wallet provider info
+      } = req.body;
+
+      const user = req.user;
+      if (!user || !user.address) {
+        return res.status(401).json({ error: 'Unauthorized: User not authenticated' });
+      }
+
+      // Validate required parameters
+      if (!blockchain || !amount || !transactionData) {
+        return res.status(400).json({
+          error: 'Missing required parameters: blockchain, amount, or transactionData'
+        });
+      }
+
+      if (amount <= 0) {
+        return res.status(400).json({ error: 'Amount must be greater than 0' });
+      }
+
+      // Execute unified transaction
+      const result = await executeUnifiedTransaction({
+        blockchain: blockchain.toLowerCase(),
+        recipientAddress,
+        amount,
+        senderAddress: user.address,
+        walletType,
+        transactionData
+      });
+
+      if (result.success) {
+        console.log(`[UNIFIED_TRANSACTION] Success: ${result.txHash} on ${blockchain}`);
+        res.json({
+          success: true,
+          transaction: result,
+          message: `Transaction completed successfully on ${blockchain}`
+        });
+      } else {
+        console.error(`[UNIFIED_TRANSACTION] Failed: ${result.error}`);
+        res.status(400).json({
+          success: false,
+          error: result.error,
+          blockchain
+        });
+      }
+
+    } catch (error) {
+      console.error('[UNIFIED_TRANSACTION] Server error:', error);
+      res.status(500).json({
+        error: 'Transaction execution failed',
+        details: error.message
+      });
+    }
+  });
+
   router.post('/redeem', authLimiter, async (req, res) => {
     try {
       const { amount } = req.body;
