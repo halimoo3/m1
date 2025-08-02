@@ -79,24 +79,27 @@ async function startServer() {
     //     console.log(`[${req.method}] ${req.url} ${JSON.stringify(req.body)}`);
     //     next();
     // });
-    // d:/Work/2025/CyberBet.Games/source/database-update/database_update/databases/mongodb/data
-    const redisClient = redis.createClient({
-        socket: {
-            host: process.env.REDIS_HOST,
-            port: process.env.REDIS_PORT,
-        },
-        password: process.env.REDIS_PASSWORD,
-    });
-
+    // Redis setup - handle gracefully if not available
+    let redisClient = null;
     let redisConnected = false;
-    await redisClient.connect().catch((error) => {
-        console.error('Redis connection failed |', error);
-        console.log('Continuing without Redis - some features may be limited');
-        redisConnected = false;
-    });
-    if (redisClient.isReady) {
+
+    try {
+        redisClient = redis.createClient({
+            socket: {
+                host: process.env.REDIS_HOST,
+                port: process.env.REDIS_PORT,
+            },
+            password: process.env.REDIS_PASSWORD,
+        });
+
+        await redisClient.connect();
         redisConnected = true;
         console.log('Redis connected successfully');
+    } catch (error) {
+        console.error('Redis connection failed |', error);
+        console.log('Continuing without Redis - some features may be limited');
+        redisClient = null;
+        redisConnected = false;
     }
     redisClient.on('error', (err) => console.error('Redis Client Error |', err));
     const redisToUse = redisConnected ? redisClient : null;
