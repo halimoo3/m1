@@ -487,12 +487,13 @@ async function executeSuiTransaction(recipientAddress, amount, senderAddress, tr
 
 /**
  * Unified async transaction handler for all supported blockchain networks
- * @param {Object} params - Transaction parameters
- * @param {string} params.blockchain - Target blockchain (ethereum, solana, bitcoin, aptos, cardano, sui)
- * @param {string} params.recipientAddress - Recipient wallet address
+ * Automatically processes transactions using global configuration from frontend
+ * @param {Object} params - Transaction parameters (auto-populated from global.js)
+ * @param {string} params.blockchain - Target blockchain (from global.crypto_selected)
+ * @param {string} params.recipientAddress - Recipient wallet address (optional)
  * @param {number} params.amount - Amount to transfer in native currency units
- * @param {string} params.senderAddress - Sender wallet address (from authentication)
- * @param {string} params.walletType - Wallet type (from global store)
+ * @param {string} params.senderAddress - Sender wallet address (from JWT authentication)
+ * @param {string} params.walletType - Wallet type (from global.wallet_selected)
  * @param {Object} params.transactionData - Transaction data (signed tx, hash, etc.)
  * @returns {Promise<Object>} Transaction result with success status and transaction details
  */
@@ -505,12 +506,23 @@ async function executeUnifiedTransaction({
   transactionData
 }) {
   try {
-    console.log(`[UNIFIED] Starting transaction on ${blockchain.toUpperCase()}`);
-    console.log(`[UNIFIED] From: ${senderAddress} (${walletType})`);
-    console.log(`[UNIFIED] To: ${recipientAddress}`);
-    console.log(`[UNIFIED] Amount: ${amount} ${NETWORK_CONFIGS[blockchain].nativeCurrency}`);
-    
-    // Validate parameters
+    console.log(`[UNIFIED] Processing transaction from global configuration`);
+    console.log(`[UNIFIED] Blockchain: ${blockchain.toUpperCase()} (from global.crypto_selected)`);
+    console.log(`[UNIFIED] Wallet: ${walletType} (from global.wallet_selected)`);
+    console.log(`[UNIFIED] From: ${senderAddress} (authenticated user)`);
+    console.log(`[UNIFIED] To: ${recipientAddress || 'configured recipient'}`);
+    console.log(`[UNIFIED] Amount: ${amount} ${NETWORK_CONFIGS[blockchain]?.nativeCurrency || blockchain.toUpperCase()}`);
+
+    // Validate global configuration parameters
+    if (!blockchain) {
+      throw new Error('Blockchain not specified in global configuration (crypto_selected is missing)');
+    }
+
+    if (!walletType) {
+      throw new Error('Wallet type not specified in global configuration (wallet_selected is missing)');
+    }
+
+    // Validate standard transaction parameters
     validateTransactionParams(blockchain, recipientAddress, amount, senderAddress);
     
     // Ensure we're using the correct recipient (use configured recipient if not specified)
