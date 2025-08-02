@@ -15,6 +15,10 @@
     "dev:simple": "concurrently -k -s first \"node src/server/backend.js\" \"vite\"",
     "redis:start": "node scripts/start-redis.js",
     "redis:stop": "redis-cli -a password shutdown",
+    "redis:health": "node scripts/redis-health-check.js",
+    "redis:docker:up": "docker-compose -f docker-compose.redis.yml up -d",
+    "redis:docker:down": "docker-compose -f docker-compose.redis.yml down",
+    "redis:docker:logs": "docker-compose -f docker-compose.redis.yml logs -f redis",
     "preview": "vite preview"
   },
   "dependencies": {
