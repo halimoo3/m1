@@ -132,33 +132,70 @@ function normalizeAmount(amount, blockchain) {
 // Blockchain-specific Transaction Handlers
 ////////////////////////////////////////////////////////////////////////
 
-async function executeEthereumTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+async function executeEthereumTransaction(recipientAddress, amount, senderAddress, transactionData) {
   try {
-    console.log(`[ETHEREUM] Executing transaction: ${amount} ETH to ${recipientAddress}`);
-    
-    const provider = new BrowserProvider(walletProvider);
-    const signer = await provider.getSigner();
-    
-    const transaction = {
-      to: recipientAddress,
-      value: normalizeAmount(amount, 'ethereum'),
-      gasLimit: 21000, // Standard gas limit for ETH transfer
-    };
-    
-    const txResponse = await signer.sendTransaction(transaction);
-    console.log(`[ETHEREUM] Transaction submitted: ${txResponse.hash}`);
-    
-    // Wait for confirmation
-    const receipt = await txResponse.wait();
-    console.log(`[ETHEREUM] Transaction confirmed in block: ${receipt.blockNumber}`);
-    
-    return {
-      success: true,
-      txHash: txResponse.hash,
-      blockNumber: receipt.blockNumber,
-      gasUsed: receipt.gasUsed.toString(),
-      blockchain: 'ethereum'
-    };
+    console.log(`[ETHEREUM] Processing transaction: ${amount} ETH to ${recipientAddress}`);
+
+    // Handle pre-signed transaction from frontend
+    if (transactionData.signedTransaction) {
+      const response = await fetch(NETWORK_CONFIGS.ethereum.rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'eth_sendRawTransaction',
+          params: [transactionData.signedTransaction],
+          id: 1
+        })
+      });
+
+      const result = await response.json();
+
+      if (result.error) {
+        throw new Error(`RPC Error: ${result.error.message}`);
+      }
+
+      console.log(`[ETHEREUM] Transaction submitted: ${result.result}`);
+
+      return {
+        success: true,
+        txHash: result.result,
+        blockchain: 'ethereum'
+      };
+    }
+
+    // Handle transaction hash verification
+    if (transactionData.txHash) {
+      console.log(`[ETHEREUM] Verifying transaction: ${transactionData.txHash}`);
+
+      // Verify transaction exists and is valid
+      const response = await fetch(NETWORK_CONFIGS.ethereum.rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'eth_getTransactionByHash',
+          params: [transactionData.txHash],
+          id: 1
+        })
+      });
+
+      const result = await response.json();
+
+      if (!result.result) {
+        throw new Error('Transaction not found');
+      }
+
+      return {
+        success: true,
+        txHash: transactionData.txHash,
+        blockchain: 'ethereum',
+        verified: true
+      };
+    }
+
+    throw new Error('No valid transaction data provided');
+
   } catch (error) {
     console.error('[ETHEREUM] Transaction failed:', error);
     throw new Error(`Ethereum transaction failed: ${error.message}`);
