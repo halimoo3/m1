@@ -4,8 +4,6 @@
 ////////////////////////////////////////////////////////////////////////
 
 import express from 'express';
-import jwt from 'jsonwebtoken';
-import { promisify } from 'util';
 import { authenticateJWT } from '../scripts/jwt.js';
 import { logData, getData } from '../scripts/data.js';
 
