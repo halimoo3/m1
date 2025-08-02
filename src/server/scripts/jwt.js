@@ -141,13 +141,20 @@ async function revokeJWT(token) {
 
 async function isTokenRevoked(token) {
   try {
-    if (!redisClient.isOpen) await redisClient.connect();
-    const exists = await redisClient.exists(`revoked_jwt:${token}`);
-    if (exists) console.warn('[JWT] Token is revoked:', token.substring(0, 16) + '...');
-    return exists; // 1 if revoked, 0 if not
+    if (redisConnected && redisClient) {
+      if (!redisClient.isOpen) await redisClient.connect();
+      const exists = await redisClient.exists(`revoked_jwt:${token}`);
+      if (exists) console.warn('[JWT] Token is revoked:', token.substring(0, 16) + '...');
+      return exists; // 1 if revoked, 0 if not
+    } else {
+      // Fallback to in-memory storage
+      const isRevoked = revokedTokensMemory.has(token);
+      if (isRevoked) console.warn('[JWT] Token is revoked:', token.substring(0, 16) + '...');
+      return isRevoked;
+    }
   } catch (err) {
     console.error('[JWT] Error checking if token is revoked:', err);
-    throw err;
+    return false; // If we can't check, assume not revoked
   }
 }
 
