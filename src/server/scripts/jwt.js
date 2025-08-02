@@ -123,9 +123,16 @@ async function verifyRefreshToken(token) {
 
 async function revokeJWT(token) {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET, { complete: true });
-    const exp = payload.exp ? Math.floor(payload.exp - Date.now() / 1000) : 900;
-    await redisClient.set(`revoked_jwt:${token}`, '1', 'EX', exp);
+    if (redisConnected && redisClient) {
+      const { payload } = await jwtVerify(token, JWT_SECRET, { complete: true });
+      const exp = payload.exp ? Math.floor(payload.exp - Date.now() / 1000) : 900;
+      await redisClient.set(`revoked_jwt:${token}`, '1', 'EX', exp);
+    } else {
+      // Fallback to in-memory storage
+      revokedTokensMemory.add(token);
+      // Clean up after 15 minutes (default JWT expiry)
+      setTimeout(() => revokedTokensMemory.delete(token), 15 * 60 * 1000);
+    }
   } catch (err) {
     console.error('[JWT] Error revoking JWT:', err);
     throw err;
