@@ -799,11 +799,4 @@ async function simulateSuiFlow() {
   };
 }
 
-////////////////////////////////////////////////////////////////////////
-// Export validation functions
-////////////////////////////////////////////////////////////////////////
-
-export {
-  validateMainnetReadiness,
-  simulateTransactionFlows
-};
+// Functions already exported at the top of the file
