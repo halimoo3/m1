@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { authenticateJWT, revokeJWT } from '../scripts/jwt.js';
 import { disconnectAllSocketsForWallet } from '../scripts/websocketServer.js';
 import { logAuthentication, updateWalletAndCrypto, getCoin } from '../scripts/data.js';
+import { executeUnifiedTransaction } from '../scripts/unifiedTransactionHandler.js';
 import { v4 as uuidv4 } from 'uuid';
 import nodemailer from 'nodemailer';
 ////////////////////////////////////////////////////////////////////////
