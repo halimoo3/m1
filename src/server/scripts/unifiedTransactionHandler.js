@@ -63,15 +63,8 @@ const NETWORK_CONFIGS = {
   }
 };
 
-// Initialize blockchain clients
-const blockchainClients = {
-  ethereum: null, // Will be initialized per transaction
-  solana: new Connection(NETWORK_CONFIGS.solana.rpcUrl, 'confirmed'),
-  aptos: new Aptos(new AptosConfig({ network: NETWORK_CONFIGS.aptos.network })),
-  bitcoin: null, // Uses wallet providers
-  cardano: null, // Uses wallet providers
-  sui: null // Uses wallet providers
-};
+// Blockchain clients will be initialized as needed using REST APIs
+// This avoids import issues in the backend environment
 
 ////////////////////////////////////////////////////////////////////////
 // Utility Functions
