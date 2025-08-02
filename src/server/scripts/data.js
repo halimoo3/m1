@@ -169,6 +169,7 @@ export {
     createUserProfile,
     logAuthentication,
     redisClient,
+    redisConnected,
     updateWalletAndCrypto,
     addCoin,
     subCoin,
