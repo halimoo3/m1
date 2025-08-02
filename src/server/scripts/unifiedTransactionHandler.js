@@ -582,111 +582,48 @@ async function executeUnifiedTransaction({
 }
 
 ////////////////////////////////////////////////////////////////////////
-// Enhanced Transaction Handler with Global Store Integration
+// Utility Functions for Frontend Integration
 ////////////////////////////////////////////////////////////////////////
 
 /**
- * Transaction handler that automatically detects blockchain and wallet from global store
- * @param {Object} globalStore - Pinia global store instance
- * @param {string} recipientAddress - Recipient wallet address (optional, uses configured if not provided)
- * @param {number} amount - Amount to transfer
- * @param {Object} walletProvider - Wallet provider instance (optional, will be detected)
- * @returns {Promise<Object>} Transaction result
+ * Get supported blockchains and their configurations
+ * @returns {Object} Network configurations for all supported blockchains
  */
-async function executeTransactionFromGlobalStore(globalStore, recipientAddress, amount, walletProvider = null) {
-  try {
-    const {
-      crypto_selected,
-      wallet_selected,
-      wallet_connected_address,
-      is_authenticated
-    } = globalStore;
-    
-    if (!is_authenticated) {
-      throw new Error('User is not authenticated. Please connect wallet first.');
-    }
-    
-    const blockchain = crypto_selected;
-    const walletType = wallet_selected;
-    const senderAddress = wallet_connected_address;
-    
-    console.log(`[GLOBAL_STORE] Detected: ${blockchain} / ${walletType} / ${senderAddress}`);
-    
-    // If wallet provider not provided, try to get it from window/global objects
-    if (!walletProvider) {
-      walletProvider = await detectWalletProvider(blockchain, walletType);
-    }
-    
-    return await executeUnifiedTransaction({
-      blockchain,
-      recipientAddress,
-      amount,
-      senderAddress,
-      walletType,
-      walletProvider
-    });
-    
-  } catch (error) {
-    console.error('[GLOBAL_STORE] Transaction failed:', error);
-    throw error;
-  }
+function getSupportedNetworks() {
+  return NETWORK_CONFIGS;
 }
 
 /**
- * Detect wallet provider based on blockchain and wallet type
+ * Validate transaction data format for a specific blockchain
  * @param {string} blockchain - Target blockchain
- * @param {string} walletType - Wallet type
- * @returns {Object} Wallet provider instance
+ * @param {Object} transactionData - Transaction data to validate
+ * @returns {boolean} True if valid, throws error if invalid
  */
-async function detectWalletProvider(blockchain, walletType) {
-  // This is a simplified version - in a real implementation,
-  // you'd have more sophisticated provider detection
-  
-  const providerMap = {
-    ethereum: {
-      metamask: window?.ethereum,
-      coinbase: window?.coinbaseWalletExtension,
-      trust: window?.trustwallet,
-      exodus: window?.exodus?.ethereum,
-      enkrypt: window?.enkrypt?.providers?.ethereum
-    },
-    solana: {
-      phantom: window?.phantom?.solana,
-      solflare: window?.solflare,
-      mathwallet: window?.solana,
-      coin98: window?.coin98?.sol,
-      exodus: window?.exodus?.solana
-    },
-    bitcoin: {
-      xverse: window?.XverseProviders?.BitcoinProvider,
-      unisat: window?.unisat,
-      leather: window?.LeatherProvider
-    },
-    aptos: {
-      petra: window?.aptos,
-      martian: window?.martian,
-      pontem: window?.pontem
-    },
-    cardano: {
-      lace: window?.cardano?.lace,
-      eternl: window?.cardano?.eternl,
-      yoroi: window?.cardano?.yoroi,
-      typhon: window?.cardano?.typhoncip30 || window?.cardano?.typhon
-    },
-    sui: {
-      suiet: window?.suiet,
-      nightly: window?.nightly,
-      phantom: window?.phantom?.sui
-    }
-  };
-  
-  const provider = providerMap[blockchain]?.[walletType];
-  
-  if (!provider) {
-    throw new Error(`Wallet provider not found for ${blockchain}/${walletType}`);
+function validateTransactionData(blockchain, transactionData) {
+  if (!transactionData) {
+    throw new Error('Transaction data is required');
   }
-  
-  return provider;
+
+  const requiredFields = {
+    ethereum: ['signedTransaction', 'txHash'],
+    solana: ['signedTransaction', 'signature'],
+    bitcoin: ['txId', 'txHash'],
+    aptos: ['hash', 'txHash', 'signedTransaction'],
+    cardano: ['txId', 'txHash'],
+    sui: ['digest', 'txHash']
+  };
+
+  const fields = requiredFields[blockchain.toLowerCase()];
+  if (!fields) {
+    throw new Error(`Unsupported blockchain: ${blockchain}`);
+  }
+
+  const hasValidField = fields.some(field => transactionData[field]);
+  if (!hasValidField) {
+    throw new Error(`Transaction data must contain one of: ${fields.join(', ')}`);
+  }
+
+  return true;
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -695,7 +632,7 @@ async function detectWalletProvider(blockchain, walletType) {
 
 export {
   executeUnifiedTransaction,
-  executeTransactionFromGlobalStore,
-  detectWalletProvider,
+  getSupportedNetworks,
+  validateTransactionData,
   NETWORK_CONFIGS
 };
