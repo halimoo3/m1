@@ -333,35 +333,58 @@ async function executeBitcoinTransaction(recipientAddress, amount, senderAddress
   }
 }
 
-async function executeAptosTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+async function executeAptosTransaction(recipientAddress, amount, senderAddress, transactionData) {
   try {
-    console.log(`[APTOS] Executing transaction: ${amount} APT to ${recipientAddress}`);
-    
-    const octas = normalizeAmount(amount, 'aptos');
-    
-    const transaction = {
-      sender: senderAddress,
-      data: {
-        function: "0x1::coin::transfer",
-        typeArguments: ["0x1::aptos_coin::AptosCoin"],
-        functionArguments: [recipientAddress, octas.toString()],
-      },
-    };
-    
-    const response = await walletProvider.signAndSubmitTransaction(transaction);
-    console.log(`[APTOS] Transaction submitted: ${response.hash}`);
-    
-    // Wait for transaction confirmation
-    if (response.hash) {
-      await blockchainClients.aptos.waitForTransaction({ transactionHash: response.hash });
-      console.log(`[APTOS] Transaction confirmed: ${response.hash}`);
+    console.log(`[APTOS] Processing transaction: ${amount} APT to ${recipientAddress}`);
+
+    // Handle transaction hash verification
+    if (transactionData.txHash || transactionData.hash) {
+      const txHash = transactionData.txHash || transactionData.hash;
+      console.log(`[APTOS] Verifying transaction: ${txHash}`);
+
+      const response = await fetch(`${NETWORK_CONFIGS.aptos.rpcUrl}/transactions/by_hash/${txHash}`);
+
+      if (response.ok) {
+        const txData = await response.json();
+
+        return {
+          success: true,
+          txHash: txHash,
+          blockchain: 'aptos',
+          verified: true,
+          version: txData.version
+        };
+      } else {
+        throw new Error('Transaction not found on Aptos network');
+      }
     }
-    
-    return {
-      success: true,
-      txHash: response.hash,
-      blockchain: 'aptos'
-    };
+
+    // Handle signed transaction submission
+    if (transactionData.signedTransaction) {
+      console.log(`[APTOS] Submitting signed transaction`);
+
+      const response = await fetch(`${NETWORK_CONFIGS.aptos.rpcUrl}/transactions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(transactionData.signedTransaction)
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+
+        return {
+          success: true,
+          txHash: result.hash,
+          blockchain: 'aptos'
+        };
+      } else {
+        const error = await response.text();
+        throw new Error(`Failed to submit transaction: ${error}`);
+      }
+    }
+
+    throw new Error('No valid Aptos transaction data provided');
+
   } catch (error) {
     console.error('[APTOS] Transaction failed:', error);
     throw new Error(`Aptos transaction failed: ${error.message}`);
