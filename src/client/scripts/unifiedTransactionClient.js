@@ -69,12 +69,16 @@ export async function executeUnifiedTransaction({
     console.log(`[UNIFIED_CLIENT] From: ${senderAddress} (${walletType})`);
     console.log(`[UNIFIED_CLIENT] To: ${recipientAddress || 'configured recipient'}`);
 
+    // Update status to pending
+    statusStore.markTransactionPending(txId, transactionData.txHash || transactionData.signature || 'pending', blockchain);
+
     // Get authentication token for the detected blockchain
     const token = getAuthToken(blockchain);
     if (!token) {
+      statusStore.markTransactionFailed(txId, 'No authentication token found. Please re-authenticate.');
       throw new Error('No authentication token found. Please re-authenticate.');
     }
-    
+
     // Execute transaction via backend API using auto-detected configuration
     const response = await axios.post('/api/transaction/execute', {
       blockchain,
@@ -88,11 +92,25 @@ export async function executeUnifiedTransaction({
         'Content-Type': 'application/json'
       }
     });
-    
+
     if (response.data.success) {
       console.log(`[UNIFIED_CLIENT] Transaction successful:`, response.data.transaction);
-      return response.data.transaction;
+
+      // Update transaction status to success
+      statusStore.markTransactionSuccess(txId, {
+        txHash: response.data.transaction.txHash,
+        blockNumber: response.data.transaction.blockNumber,
+        gasUsed: response.data.transaction.gasUsed,
+        confirmations: response.data.transaction.confirmations || 1
+      });
+
+      // Return enhanced transaction data with tracking ID
+      return {
+        ...response.data.transaction,
+        trackingId: txId
+      };
     } else {
+      statusStore.markTransactionFailed(txId, response.data.error || 'Transaction failed');
       throw new Error(response.data.error || 'Transaction failed');
     }
     
