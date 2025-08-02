@@ -10,7 +10,7 @@
   "type": "module",
   "scripts": {
     "kill": "taskkill /F /IM postgres.exe /IM redis-server.exe /IM node.exe /IM vite.exe",
-    "dev": "concurrently -k -s first \"node src/server/backend.js\" \"vite\"",
+    "dev": "concurrently -k -s first \"redis-server databases/redis/redis.conf\" \"node src/server/backend.js\" \"vite\"",
     "preview": "vite preview"
   },
   "dependencies": {
