@@ -172,6 +172,7 @@ export {
     logAuthentication,
     redisClient,
     redisConnected,
+    initializeRedis,
     updateWalletAndCrypto,
     addCoin,
     subCoin,
