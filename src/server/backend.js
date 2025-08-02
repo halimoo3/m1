@@ -101,7 +101,9 @@ async function startServer() {
         redisClient = null;
         redisConnected = false;
     }
-    redisClient.on('error', (err) => console.error('Redis Client Error |', err));
+    if (redisClient) {
+        redisClient.on('error', (err) => console.error('Redis Client Error |', err));
+    }
     const redisToUse = redisConnected ? redisClient : null;
     const unprotectedRoutes = CreateUnprotectedRoutes(redisToUse);
     const authRoutesSui = createAuthRouterSui(redisToUse);
