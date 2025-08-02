@@ -567,7 +567,12 @@ async function executeUnifiedTransaction({
       senderAddress,
       walletType,
       timestamp: new Date().toISOString(),
-      currency: NETWORK_CONFIGS[blockchain].nativeCurrency
+      currency: NETWORK_CONFIGS[blockchain]?.nativeCurrency || blockchain.toUpperCase(),
+      globalConfig: {
+        autoDetectedBlockchain: blockchain,
+        autoDetectedWallet: walletType,
+        configSource: 'global.js'
+      }
     };
     
   } catch (error) {
