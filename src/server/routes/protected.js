@@ -8,7 +8,7 @@ import { logAuthentication, updateWalletAndCrypto, getCoin } from '../scripts/da
 import { executeUnifiedTransaction } from '../scripts/unifiedTransactionHandler.js';
 import { v4 as uuidv4 } from 'uuid';
 import nodemailer from 'nodemailer';
-import transactionCallbackRoutes from './transactionCallback.js';
+import transactionCallbackRoutes from './transactionCallbackSimple.js';
 ////////////////////////////////////////////////////////////////////////
 
 const authLimiter = rateLimit({
