@@ -6,6 +6,8 @@
 import axios from 'axios';
 import { useGlobalStore } from '../stores/global.js';
 import { useTransactionStatusStore } from '../stores/transactionStatus.js';
+import ChainErrorHandler from './chainErrorHandler.js';
+import { executeTransactionCallback, CALLBACK_EVENTS } from './transactionCallbackSystem.js';
 
 ////////////////////////////////////////////////////////////////////////
 // Transaction Helper Functions
@@ -26,16 +28,29 @@ export async function executeUnifiedTransaction({
   recipientAddress = null
 }) {
   const statusStore = useTransactionStatusStore();
+  const globalStore = useGlobalStore();
   let txId = null;
+  let callbackData = {};
 
   try {
-    const globalStore = useGlobalStore();
 
     // Auto-detect ALL parameters from global store (no manual input required)
     const blockchain = globalStore.crypto_selected;
     const walletType = globalStore.wallet_selected;
     const senderAddress = globalStore.wallet_connected_address;
     const isAuthenticated = globalStore.is_authenticated;
+
+    // Prepare callback data
+    callbackData = {
+      blockchain,
+      walletType,
+      amount,
+      recipientAddress,
+      senderAddress,
+      timestamp: new Date().toISOString(),
+      userAgent: navigator.userAgent,
+      sessionId: sessionStorage.getItem('session_id') || 'unknown'
+    };
 
     // Create comprehensive transaction tracking entry
     txId = statusStore.addTransaction({
@@ -51,23 +66,41 @@ export async function executeUnifiedTransaction({
       ...transactionData
     });
 
+    // Add tracking ID to callback data
+    callbackData.trackingId = txId;
+    callbackData.txId = txId;
+
     console.log(`[UNIFIED_CLIENT] Created transaction log entry: ${txId}`);
 
-    // Validate global configuration
+    // Execute transaction started callback
+    await executeTransactionCallback(CALLBACK_EVENTS.TRANSACTION_STARTED, {
+      ...callbackData,
+      status: 'started'
+    });
+
+    // Validate global configuration with enhanced error handling
     if (!isAuthenticated) {
-      throw new Error('User not authenticated in global configuration. Please connect your wallet first.');
+      const error = 'User not authenticated in global configuration. Please connect your wallet first.';
+      await handleTransactionError(error, callbackData, txId, statusStore);
+      throw new Error(error);
     }
 
     if (!blockchain) {
-      throw new Error('No blockchain selected in global configuration. Please set crypto_selected in global.js');
+      const error = 'No blockchain selected in global configuration. Please set crypto_selected in global.js';
+      await handleTransactionError(error, callbackData, txId, statusStore);
+      throw new Error(error);
     }
 
     if (!walletType) {
-      throw new Error('No wallet type selected in global configuration. Please set wallet_selected in global.js');
+      const error = 'No wallet type selected in global configuration. Please set wallet_selected in global.js';
+      await handleTransactionError(error, callbackData, txId, statusStore);
+      throw new Error(error);
     }
 
     if (!senderAddress) {
-      throw new Error('No wallet address found in global configuration. Please ensure wallet_connected_address is set.');
+      const error = 'No wallet address found in global configuration. Please ensure wallet_connected_address is set.';
+      await handleTransactionError(error, callbackData, txId, statusStore);
+      throw new Error(error);
     }
 
     console.log(`[UNIFIED_CLIENT] Auto-detected from global.js: ${blockchain.toUpperCase()} / ${walletType}`);
@@ -79,10 +112,20 @@ export async function executeUnifiedTransaction({
     const pendingHash = transactionData.txHash || transactionData.signature || transactionData.digest || transactionData.txId || null;
     statusStore.markTransactionPending(txId, pendingHash, blockchain);
 
+    // Update callback data with transaction hash
+    callbackData.txHash = pendingHash;
+
     // Log transaction submission details
     console.log(`[UNIFIED_CLIENT] Transaction submitted to ${blockchain.toUpperCase()} network`);
     console.log(`[UNIFIED_CLIENT] Hash/ID: ${pendingHash || 'Not available yet'}`);
     console.log(`[UNIFIED_CLIENT] Tracking ID: ${txId}`);
+
+    // Execute transaction submitted callback
+    await executeTransactionCallback(CALLBACK_EVENTS.TRANSACTION_SUBMITTED, {
+      ...callbackData,
+      status: 'submitted',
+      txHash: pendingHash
+    });
 
     // Get authentication token for the detected blockchain
     const token = getAuthToken(blockchain);
@@ -123,6 +166,19 @@ export async function executeUnifiedTransaction({
 
       statusStore.markTransactionSuccess(txId, successData);
 
+      // Update callback data with success information
+      const successCallbackData = {
+        ...callbackData,
+        status: 'success',
+        txHash: successData.txHash,
+        blockNumber: successData.blockNumber,
+        gasUsed: successData.gasUsed,
+        confirmations: successData.confirmations,
+        networkFee: successData.networkFee,
+        totalCost: successData.totalCost,
+        completedAt: new Date().toISOString()
+      };
+
       // Log comprehensive success details
       console.log(`[UNIFIED_CLIENT] Transaction completed successfully:`);
       console.log(`[UNIFIED_CLIENT] - Hash: ${successData.txHash}`);
@@ -131,83 +187,31 @@ export async function executeUnifiedTransaction({
       console.log(`[UNIFIED_CLIENT] - Network Fee: ${successData.networkFee}`);
       console.log(`[UNIFIED_CLIENT] - Total Cost: ${successData.totalCost}`);
 
+      // Execute success callback
+      await executeTransactionCallback(CALLBACK_EVENTS.TRANSACTION_SUCCESS, successCallbackData);
+
       // Return enhanced transaction data with tracking ID
       return {
         ...response.data.transaction,
         trackingId: txId
       };
     } else {
-      const errorDetails = {
-        errorMessage: response.data.error || 'Transaction failed',
+      const errorMessage = response.data.error || 'Transaction failed';
+      await handleTransactionError(errorMessage, {
+        ...callbackData,
         errorCode: response.data.errorCode,
         networkError: response.data.networkError,
-        serverResponse: response.data,
-        timestamp: new Date().toISOString()
-      };
+        serverResponse: response.data
+      }, txId, statusStore);
 
-      statusStore.markTransactionFailed(txId, errorDetails.errorMessage, errorDetails);
-
-      console.error(`[UNIFIED_CLIENT] Transaction failed:`);
-      console.error(`[UNIFIED_CLIENT] - Error: ${errorDetails.errorMessage}`);
-      console.error(`[UNIFIED_CLIENT] - Code: ${errorDetails.errorCode}`);
-      console.error(`[UNIFIED_CLIENT] - Server Response:`, response.data);
-
-      throw new Error(errorDetails.errorMessage);
+      throw new Error(errorMessage);
     }
     
   } catch (error) {
     console.error('[UNIFIED_CLIENT] Transaction error:', error);
 
-    // Update transaction status to failed if we have a tracking ID
-    if (txId) {
-      let errorMessage = 'Unknown transaction error';
-      let errorDetails = {
-        timestamp: new Date().toISOString(),
-        blockchain,
-        walletType,
-        amount,
-        originalError: error.message
-      };
-
-      if (error.response) {
-        // Server responded with error status
-        errorMessage = error.response.data?.error || error.response.data?.details || 'Server error';
-        errorDetails = {
-          ...errorDetails,
-          errorType: 'SERVER_ERROR',
-          httpStatus: error.response.status,
-          serverResponse: error.response.data,
-          errorCode: error.response.data?.code
-        };
-      } else if (error.request) {
-        // Request was made but no response received
-        errorMessage = 'Network error: Unable to reach server';
-        errorDetails = {
-          ...errorDetails,
-          errorType: 'NETWORK_ERROR',
-          requestDetails: {
-            url: error.config?.url,
-            method: error.config?.method,
-            timeout: error.config?.timeout
-          }
-        };
-      } else {
-        // Something else happened
-        errorMessage = error.message || 'Unknown transaction error';
-        errorDetails = {
-          ...errorDetails,
-          errorType: 'CLIENT_ERROR',
-          errorStack: error.stack
-        };
-      }
-
-      statusStore.markTransactionFailed(txId, errorMessage, errorDetails);
-
-      console.error(`[UNIFIED_CLIENT] Transaction failed with detailed error:`);
-      console.error(`[UNIFIED_CLIENT] - Message: ${errorMessage}`);
-      console.error(`[UNIFIED_CLIENT] - Type: ${errorDetails.errorType}`);
-      console.error(`[UNIFIED_CLIENT] - Details:`, errorDetails);
-    }
+    // Handle the error with enhanced error processing
+    await handleTransactionError(error, callbackData, txId, statusStore);
 
     // Re-throw error for caller to handle
     if (error.response) {
@@ -236,15 +240,20 @@ export async function executeWithSignedTransaction(amount, signedTransaction, re
   console.log(`[UNIFIED_CLIENT] - Recipient: ${recipientAddress || 'Default'}`);
   console.log(`[UNIFIED_CLIENT] - Additional Data:`, additionalData);
 
-  return executeUnifiedTransaction({
-    amount,
-    recipientAddress,
-    transactionData: {
-      signedTransaction,
-      transactionType: 'SIGNED_TRANSACTION',
-      ...additionalData
-    }
-  });
+  try {
+    return await executeUnifiedTransaction({
+      amount,
+      recipientAddress,
+      transactionData: {
+        signedTransaction,
+        transactionType: 'SIGNED_TRANSACTION',
+        ...additionalData
+      }
+    });
+  } catch (error) {
+    // Error handling is now managed by executeUnifiedTransaction
+    throw error;
+  }
 }
 
 /**
@@ -291,16 +300,21 @@ export async function executeWithTransactionHash(amount, txHash, recipientAddres
   console.log(`[UNIFIED_CLIENT] - Hash/ID: ${txHash}`);
   console.log(`[UNIFIED_CLIENT] - Additional Data:`, additionalData);
 
-  return executeUnifiedTransaction({
-    amount,
-    recipientAddress,
-    transactionData: {
-      ...transactionData,
-      transactionType: 'HASH_EXECUTION',
-      originalHash: txHash,
-      ...additionalData
-    }
-  });
+  try {
+    return await executeUnifiedTransaction({
+      amount,
+      recipientAddress,
+      transactionData: {
+        ...transactionData,
+        transactionType: 'HASH_EXECUTION',
+        originalHash: txHash,
+        ...additionalData
+      }
+    });
+  } catch (error) {
+    // Error handling is now managed by executeUnifiedTransaction
+    throw error;
+  }
 }
 
 // Legacy functions for backward compatibility (all now auto-detect from global.js)
@@ -332,6 +346,113 @@ export async function executeCardanoTransaction(amount, txId, recipientAddress =
 export async function executeSuiTransaction(amount, digest, recipientAddress = null) {
   console.warn('[DEPRECATED] Use executeWithTransactionHash() instead - blockchain auto-detected from global.js');
   return executeWithTransactionHash(amount, digest, recipientAddress);
+}
+
+////////////////////////////////////////////////////////////////////////
+// Enhanced Error Handling
+////////////////////////////////////////////////////////////////////////
+
+/**
+ * Handle transaction errors with chain-specific analysis and callbacks
+ * @param {Error|string} error - The error object or message
+ * @param {Object} callbackData - Transaction callback data
+ * @param {string} txId - Transaction tracking ID
+ * @param {Object} statusStore - Transaction status store
+ */
+async function handleTransactionError(error, callbackData, txId, statusStore) {
+  console.log('[UNIFIED_CLIENT] Processing transaction error:', error);
+
+  const errorMessage = typeof error === 'string' ? error : error?.message || 'Unknown transaction error';
+  let errorDetails = {
+    timestamp: new Date().toISOString(),
+    blockchain: callbackData.blockchain,
+    walletType: callbackData.walletType,
+    amount: callbackData.amount,
+    originalError: errorMessage,
+    txId
+  };
+
+  // Determine error type and add details
+  if (typeof error === 'object' && error.response) {
+    // Server responded with error status
+    errorDetails = {
+      ...errorDetails,
+      errorType: 'SERVER_ERROR',
+      httpStatus: error.response.status,
+      serverResponse: error.response.data,
+      errorCode: error.response.data?.code || error.response.data?.errorCode
+    };
+  } else if (typeof error === 'object' && error.request) {
+    // Request was made but no response received
+    errorDetails = {
+      ...errorDetails,
+      errorType: 'NETWORK_ERROR',
+      requestDetails: {
+        url: error.config?.url,
+        method: error.config?.method,
+        timeout: error.config?.timeout
+      }
+    };
+  } else {
+    // Client-side error or string error
+    errorDetails = {
+      ...errorDetails,
+      errorType: 'CLIENT_ERROR',
+      errorStack: error?.stack
+    };
+  }
+
+  // Analyze error with chain-specific handler
+  const analyzedError = ChainErrorHandler.analyzeError(
+    callbackData.blockchain,
+    errorMessage,
+    {
+      txHash: callbackData.txHash,
+      amount: callbackData.amount,
+      walletType: callbackData.walletType,
+      errorDetails
+    }
+  );
+
+  // Update transaction status to failed if we have a tracking ID
+  if (txId && statusStore) {
+    statusStore.markTransactionFailed(txId, analyzedError.userMessage, {
+      ...errorDetails,
+      errorCode: analyzedError.errorCode,
+      category: analyzedError.category,
+      severity: analyzedError.severity,
+      retryable: analyzedError.retryable
+    });
+  }
+
+  // Prepare callback data for failure
+  const failureCallbackData = {
+    ...callbackData,
+    status: 'failed',
+    error: analyzedError.userMessage,
+    errorCode: analyzedError.errorCode,
+    errorCategory: analyzedError.category,
+    errorSeverity: analyzedError.severity,
+    retryable: analyzedError.retryable,
+    actionableAdvice: analyzedError.actionableAdvice,
+    failedAt: new Date().toISOString(),
+    errorDetails: analyzedError
+  };
+
+  // Execute failure callback
+  try {
+    await executeTransactionCallback(CALLBACK_EVENTS.TRANSACTION_FAILED, failureCallbackData);
+  } catch (callbackError) {
+    console.error('[UNIFIED_CLIENT] Error executing failure callback:', callbackError);
+  }
+
+  console.error(`[UNIFIED_CLIENT] Transaction failed with analyzed error:`);
+  console.error(`[UNIFIED_CLIENT] - User Message: ${analyzedError.userMessage}`);
+  console.error(`[UNIFIED_CLIENT] - Error Code: ${analyzedError.errorCode}`);
+  console.error(`[UNIFIED_CLIENT] - Category: ${analyzedError.category}`);
+  console.error(`[UNIFIED_CLIENT] - Severity: ${analyzedError.severity}`);
+  console.error(`[UNIFIED_CLIENT] - Retryable: ${analyzedError.retryable}`);
+  console.error(`[UNIFIED_CLIENT] - Details:`, errorDetails);
 }
 
 ////////////////////////////////////////////////////////////////////////
