@@ -77,13 +77,15 @@ console.log('\n📦 NPM Scripts');
 console.log('-'.repeat(30));
 
 try {
-  const packageJson = await import(join(projectRoot, 'package.json'), { assert: { type: 'json' }});
-  const scripts = packageJson.default.scripts || {};
-  
+  const { readFileSync } = await import('fs');
+  const packageJsonContent = readFileSync(join(projectRoot, 'package.json'), 'utf8');
+  const packageJson = JSON.parse(packageJsonContent);
+  const scripts = packageJson.scripts || {};
+
   const requiredScripts = [
     'dev', 'redis:start', 'redis:health', 'redis:docker:up'
   ];
-  
+
   requiredScripts.forEach(script => {
     if (scripts[script]) {
       checkPass(`Script "${script}" is available`);
@@ -91,9 +93,9 @@ try {
       checkFail(`Script "${script}" is missing`);
     }
   });
-  
+
 } catch (error) {
-  checkFail('Could not read package.json');
+  checkFail(`Could not read package.json: ${error.message}`);
 }
 
 // Redis Configuration Check
