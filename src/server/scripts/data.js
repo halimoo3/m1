@@ -24,24 +24,26 @@ const pool = new Pool({
 let redisClient = null;
 let redisConnected = false;
 
-try {
-    redisClient = redis.createClient({
-        url: process.env.REDIS_URL,
-        password: process.env.REDIS_PASSWORD,
-    });
+async function initializeRedis() {
+    try {
+        redisClient = redis.createClient({
+            url: process.env.REDIS_URL,
+            password: process.env.REDIS_PASSWORD,
+        });
 
-    redisClient.on('error', (error) => {
-        console.error('[REDIS] Connection error:', error);
-    });
+        redisClient.on('error', (error) => {
+            console.error('[REDIS] Connection error:', error);
+        });
 
-    await redisClient.connect();
-    redisConnected = true;
-    console.log('[REDIS] Connected successfully');
-} catch (error) {
-    console.error('[REDIS] Failed to connect:', error);
-    console.log('[REDIS] Continuing without Redis - some features may be limited');
-    redisClient = null;
-    redisConnected = false;
+        await redisClient.connect();
+        redisConnected = true;
+        console.log('[REDIS] Connected successfully');
+    } catch (error) {
+        console.error('[REDIS] Failed to connect:', error);
+        console.log('[REDIS] Continuing without Redis - some features may be limited');
+        redisClient = null;
+        redisConnected = false;
+    }
 }
 
 ////////////////////////////////////////////////////////////////
