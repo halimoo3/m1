@@ -39,6 +39,9 @@ import { initializeRedis } from './scripts/data.js'; // Import the data module
 ////////////////////////////////////////////////////////////////////////
 
 async function startServer() {
+    // Initialize Redis from data module
+    await initializeRedis();
+
     const app = express();
     const PORT_EXPRESS = process.env.PORT_EXPRESS;
 
