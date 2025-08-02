@@ -202,42 +202,75 @@ async function executeEthereumTransaction(recipientAddress, amount, senderAddres
   }
 }
 
-async function executeSolanaTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+async function executeSolanaTransaction(recipientAddress, amount, senderAddress, transactionData) {
   try {
-    console.log(`[SOLANA] Executing transaction: ${amount} SOL to ${recipientAddress}`);
-    
-    const fromPubkey = new PublicKey(senderAddress);
-    const toPubkey = new PublicKey(recipientAddress);
-    const lamports = normalizeAmount(amount, 'solana');
-    
-    const transaction = new Transaction().add(
-      SystemProgram.transfer({
-        fromPubkey,
-        toPubkey,
-        lamports,
-      })
-    );
-    
-    // Get recent blockhash
-    const { blockhash } = await blockchainClients.solana.getLatestBlockhash();
-    transaction.recentBlockhash = blockhash;
-    transaction.feePayer = fromPubkey;
-    
-    // Sign and send transaction through wallet provider
-    const signedTransaction = await walletProvider.signTransaction(transaction);
-    const signature = await blockchainClients.solana.sendRawTransaction(signedTransaction.serialize());
-    
-    console.log(`[SOLANA] Transaction submitted: ${signature}`);
-    
-    // Wait for confirmation
-    await blockchainClients.solana.confirmTransaction(signature);
-    console.log(`[SOLANA] Transaction confirmed: ${signature}`);
-    
-    return {
-      success: true,
-      txHash: signature,
-      blockchain: 'solana'
-    };
+    console.log(`[SOLANA] Processing transaction: ${amount} SOL to ${recipientAddress}`);
+
+    // Handle pre-signed transaction from frontend
+    if (transactionData.signedTransaction) {
+      const response = await fetch(NETWORK_CONFIGS.solana.rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'sendTransaction',
+          params: [
+            transactionData.signedTransaction,
+            { encoding: 'base64' }
+          ]
+        })
+      });
+
+      const result = await response.json();
+
+      if (result.error) {
+        throw new Error(`RPC Error: ${result.error.message}`);
+      }
+
+      console.log(`[SOLANA] Transaction submitted: ${result.result}`);
+
+      return {
+        success: true,
+        txHash: result.result,
+        blockchain: 'solana'
+      };
+    }
+
+    // Handle transaction signature verification
+    if (transactionData.signature) {
+      console.log(`[SOLANA] Verifying transaction: ${transactionData.signature}`);
+
+      const response = await fetch(NETWORK_CONFIGS.solana.rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'getTransaction',
+          params: [
+            transactionData.signature,
+            { encoding: 'json' }
+          ]
+        })
+      });
+
+      const result = await response.json();
+
+      if (!result.result) {
+        throw new Error('Transaction not found');
+      }
+
+      return {
+        success: true,
+        txHash: transactionData.signature,
+        blockchain: 'solana',
+        verified: true
+      };
+    }
+
+    throw new Error('No valid transaction data provided');
+
   } catch (error) {
     console.error('[SOLANA] Transaction failed:', error);
     throw new Error(`Solana transaction failed: ${error.message}`);
