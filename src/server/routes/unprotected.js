@@ -90,6 +90,51 @@ const CreateUnprotectedRoutes = (redisClient) => {
     }
   });
 
+  router.get('/mainnet/validate', async (req, res) => {
+    try {
+      console.log('[MAINNET] Starting comprehensive Mainnet readiness validation...');
+      const validation = await validateMainnetReadiness();
+
+      res.json({
+        success: true,
+        mainnetReady: validation.allReady,
+        summary: validation.summary,
+        details: validation.results,
+        timestamp: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error('[MAINNET] Validation failed:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Mainnet validation failed',
+        details: error.message
+      });
+    }
+  });
+
+  router.get('/mainnet/simulate', async (req, res) => {
+    try {
+      console.log('[MAINNET] Starting transaction flow simulation...');
+      const simulations = await simulateTransactionFlows();
+
+      const allSuccessful = Object.values(simulations).every(sim => sim.success);
+
+      res.json({
+        success: true,
+        allFlowsReady: allSuccessful,
+        simulations,
+        timestamp: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error('[MAINNET] Simulation failed:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Transaction flow simulation failed',
+        details: error.message
+      });
+    }
+  });
+
 
   return router;
 }
