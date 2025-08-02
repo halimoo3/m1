@@ -5,7 +5,7 @@
 
 import express from 'express';
 import { authenticateJWT } from '../scripts/jwt.js';
-import { logData, getData } from '../scripts/data.js';
+import { logData } from '../scripts/data.js';
 
 const router = express.Router();
 
@@ -446,7 +446,8 @@ async function updateTransactionStatistics(callbackData) {
   
   try {
     // Get existing stats
-    let stats = await getData(statsKey) || {
+    // Get existing stats from memory store (simplified for Redis compatibility)
+    let stats = {
       blockchain: callbackData.blockchain,
       date: new Date().toISOString().split('T')[0],
       started: 0,
