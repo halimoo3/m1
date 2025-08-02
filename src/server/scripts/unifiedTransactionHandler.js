@@ -6,9 +6,9 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-// Note: This handler is designed for backend use but will work with frontend wallet providers
-// Blockchain specific imports would be available in frontend context
-// For backend, we'll use REST APIs and direct blockchain interactions
+// Backend transaction handler using REST APIs and RPC calls
+import axios from 'axios';
+import fetch from 'node-fetch';
 
 ////////////////////////////////////////////////////////////////////////
 // Configuration and Constants
