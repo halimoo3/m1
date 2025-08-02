@@ -116,16 +116,32 @@ export async function executeUnifiedTransaction({
     
   } catch (error) {
     console.error('[UNIFIED_CLIENT] Transaction error:', error);
-    
+
+    // Update transaction status to failed if we have a tracking ID
+    if (txId) {
+      let errorMessage = 'Unknown transaction error';
+
+      if (error.response) {
+        // Server responded with error status
+        errorMessage = error.response.data?.error || error.response.data?.details || 'Server error';
+      } else if (error.request) {
+        // Request was made but no response received
+        errorMessage = 'Network error: Unable to reach server';
+      } else {
+        // Something else happened
+        errorMessage = error.message || 'Unknown transaction error';
+      }
+
+      statusStore.markTransactionFailed(txId, errorMessage);
+    }
+
+    // Re-throw error for caller to handle
     if (error.response) {
-      // Server responded with error status
       const serverError = error.response.data?.error || error.response.data?.details || 'Server error';
       throw new Error(`Transaction failed: ${serverError}`);
     } else if (error.request) {
-      // Request was made but no response received
       throw new Error('Network error: Unable to reach server');
     } else {
-      // Something else happened
       throw new Error(error.message || 'Unknown transaction error');
     }
   }
