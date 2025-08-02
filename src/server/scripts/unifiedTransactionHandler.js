@@ -498,9 +498,9 @@ async function executeSuiTransaction(recipientAddress, amount, senderAddress, tr
  * @param {string} params.blockchain - Target blockchain (ethereum, solana, bitcoin, aptos, cardano, sui)
  * @param {string} params.recipientAddress - Recipient wallet address
  * @param {number} params.amount - Amount to transfer in native currency units
- * @param {string} params.senderAddress - Sender wallet address (from global store)
+ * @param {string} params.senderAddress - Sender wallet address (from authentication)
  * @param {string} params.walletType - Wallet type (from global store)
- * @param {Object} params.walletProvider - Wallet provider instance
+ * @param {Object} params.transactionData - Transaction data (signed tx, hash, etc.)
  * @returns {Promise<Object>} Transaction result with success status and transaction details
  */
 async function executeUnifiedTransaction({
@@ -509,7 +509,7 @@ async function executeUnifiedTransaction({
   amount,
   senderAddress,
   walletType,
-  walletProvider
+  transactionData
 }) {
   try {
     console.log(`[UNIFIED] Starting transaction on ${blockchain.toUpperCase()}`);
