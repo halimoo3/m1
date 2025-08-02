@@ -8,6 +8,7 @@ import { logAuthentication, updateWalletAndCrypto, getCoin } from '../scripts/da
 import { executeUnifiedTransaction } from '../scripts/unifiedTransactionHandler.js';
 import { v4 as uuidv4 } from 'uuid';
 import nodemailer from 'nodemailer';
+import transactionCallbackRoutes from './transactionCallback.js';
 ////////////////////////////////////////////////////////////////////////
 
 const authLimiter = rateLimit({
@@ -22,6 +23,9 @@ const CreateProtectedRoutes = (redisClient) => {
   const router = express.Router();
 
   router.use(authenticateJWT);
+
+  // Mount transaction callback routes
+  router.use('/transaction', transactionCallbackRoutes);
 
   router.get('/profile', authLimiter, (req, res) => {
     res.json({ success: true, user: req.user, address: req.user.address });
@@ -120,13 +124,15 @@ const CreateProtectedRoutes = (redisClient) => {
         return res.status(400).json({ error: 'Amount must be greater than 0' });
       }
 
-      // Emit transaction started event
+      // Emit transaction started event via enhanced WebSocket system
       if (global.io) {
         global.io.emit('transaction_status_update', {
+          txId: `tx_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
           userId: user.address,
           status: 'confirming',
           blockchain,
           amount,
+          walletType,
           timestamp: new Date().toISOString()
         });
       }
@@ -144,7 +150,7 @@ const CreateProtectedRoutes = (redisClient) => {
       if (result.success) {
         console.log(`[UNIFIED_TRANSACTION] Success: ${result.txHash} on ${blockchain}`);
 
-        // Emit success event
+        // Emit success event with enhanced data
         if (global.io) {
           global.io.emit('transaction_completed', {
             userId: user.address,
@@ -152,6 +158,11 @@ const CreateProtectedRoutes = (redisClient) => {
             txHash: result.txHash,
             blockchain,
             amount,
+            walletType,
+            gasUsed: result.gasUsed,
+            blockNumber: result.blockNumber,
+            confirmations: result.confirmations,
+            networkFee: result.networkFee,
             data: result,
             timestamp: new Date().toISOString()
           });
@@ -165,14 +176,17 @@ const CreateProtectedRoutes = (redisClient) => {
       } else {
         console.error(`[UNIFIED_TRANSACTION] Failed: ${result.error}`);
 
-        // Emit failure event
+        // Emit failure event with enhanced error data
         if (global.io) {
           global.io.emit('transaction_completed', {
             userId: user.address,
             success: false,
             error: result.error,
+            errorCode: result.errorCode,
+            errorCategory: result.errorCategory,
             blockchain,
             amount,
+            walletType,
             timestamp: new Date().toISOString()
           });
         }
@@ -187,14 +201,16 @@ const CreateProtectedRoutes = (redisClient) => {
     } catch (error) {
       console.error('[UNIFIED_TRANSACTION] Server error:', error);
 
-      // Emit error event
+      // Emit error event with enhanced error information
       if (global.io) {
         global.io.emit('transaction_completed', {
           userId: req.user?.address,
           success: false,
           error: error.message,
+          errorType: 'SERVER_ERROR',
           blockchain: req.body?.blockchain,
           amount: req.body?.amount,
+          walletType: req.body?.walletType,
           timestamp: new Date().toISOString()
         });
       }
