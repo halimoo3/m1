@@ -115,7 +115,7 @@ async function startServer() {
     app.use('/api', authRoutesAptos);
     app.use('/api', authRoutesSolana);
 
-    const protectedRoutes = CreateProtectedRoutes(redisClient);
+    const protectedRoutes = CreateProtectedRoutes(redisToUse);
     app.use('/api', protectedRoutes);
 
     // Serve static files from the dist folder
