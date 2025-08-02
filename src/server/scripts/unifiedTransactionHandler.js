@@ -6,11 +6,9 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-// Blockchain specific imports
-import { ethers, BrowserProvider, parseEther, formatEther } from 'ethers';
-import { Connection, PublicKey, Transaction, SystemProgram, LAMPORTS_PER_SOL } from '@solana/web3.js';
-import { Aptos, AptosConfig, Network } from '@aptos-labs/ts-sdk';
-import { request } from 'sats-connect';
+// Note: This handler is designed for backend use but will work with frontend wallet providers
+// Blockchain specific imports would be available in frontend context
+// For backend, we'll use REST APIs and direct blockchain interactions
 
 ////////////////////////////////////////////////////////////////////////
 // Configuration and Constants
