@@ -410,14 +410,25 @@ export function validateGlobalConfiguration() {
 ////////////////////////////////////////////////////////////////////////
 
 export default {
+  // Primary functions (use these for new implementations)
   executeUnifiedTransaction,
+  executeWithSignedTransaction,
+  executeWithTransactionHash,
+
+  // Global configuration utilities
+  getWalletProviderFromGlobal,
+  getGlobalConfiguration,
+  validateGlobalConfiguration,
+
+  // Network utilities
+  getSupportedNetworks,
+  validateTransactionParams,
+
+  // Legacy functions (deprecated but maintained for compatibility)
   executeEthereumTransaction,
   executeSolanaTransaction,
   executeBitcoinTransaction,
   executeAptosTransaction,
   executeCardanoTransaction,
-  executeSuiTransaction,
-  getSupportedNetworks,
-  validateTransactionParams,
-  autoExecuteTransaction
+  executeSuiTransaction
 };
