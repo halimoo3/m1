@@ -3,14 +3,13 @@
 // Backend endpoints for handling transaction lifecycle callbacks
 ////////////////////////////////////////////////////////////////////////
 
-const express = require('express');
-const jwt = require('jsonwebtoken');
-const { promisify } = require('util');
-const router = express.Router();
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import { promisify } from 'util';
+import { authenticateJWT } from '../scripts/jwt.js';
+import { logData, getData } from '../scripts/data.js';
 
-// Import utilities
-const { authenticateToken } = require('../scripts/jwt.js');
-const { logData, getData } = require('../scripts/data.js');
+const router = express.Router();
 
 ////////////////////////////////////////////////////////////////////////
 // Callback Event Types
@@ -68,7 +67,7 @@ function validateCallbackData(data) {
  * POST /api/transaction/callback
  * Handles transaction lifecycle callbacks from the frontend
  */
-router.post('/callback', authenticateToken, async (req, res) => {
+router.post('/callback', authenticateJWT, async (req, res) => {
   const startTime = Date.now();
   
   try {
@@ -550,7 +549,7 @@ async function logTransactionCallback(callbackData, processResult) {
  * GET /api/transaction/stats
  * Get transaction statistics
  */
-router.get('/stats', authenticateToken, async (req, res) => {
+router.get('/stats', authenticateJWT, async (req, res) => {
   try {
     const { blockchain, date, limit = 30 } = req.query;
     const stats = [];
@@ -628,4 +627,4 @@ function calculateStatsSummary(stats) {
   return summary;
 }
 
-module.exports = router;
+export default router;
