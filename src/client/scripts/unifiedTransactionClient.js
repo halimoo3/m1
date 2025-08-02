@@ -100,99 +100,94 @@ export async function executeUnifiedTransaction({
 }
 
 /**
- * Execute transaction with wallet-signed data for Ethereum
- * @param {number} amount - Amount in ETH
+ * Execute transaction with wallet-signed data (Auto-detects blockchain from global.js)
+ * Only use this if you need to override the global blockchain setting
+ * @param {number} amount - Amount in native currency
  * @param {string} signedTransaction - Signed transaction hex
  * @param {string} recipientAddress - Optional recipient address
  * @returns {Promise<Object>} Transaction result
  */
+export async function executeWithSignedTransaction(amount, signedTransaction, recipientAddress = null) {
+  return executeUnifiedTransaction({
+    amount,
+    recipientAddress,
+    transactionData: { signedTransaction }
+  });
+}
+
+/**
+ * Execute transaction with transaction hash/ID (Auto-detects blockchain from global.js)
+ * @param {number} amount - Amount in native currency
+ * @param {string} txHash - Transaction hash/ID from wallet
+ * @param {string} recipientAddress - Optional recipient address
+ * @returns {Promise<Object>} Transaction result
+ */
+export async function executeWithTransactionHash(amount, txHash, recipientAddress = null) {
+  const globalStore = useGlobalStore();
+  const blockchain = globalStore.crypto_selected;
+
+  // Map the transaction hash to the correct field name for each blockchain
+  const transactionData = {};
+
+  switch (blockchain.toLowerCase()) {
+    case 'ethereum':
+      transactionData.txHash = txHash;
+      break;
+    case 'solana':
+      transactionData.signature = txHash;
+      break;
+    case 'bitcoin':
+      transactionData.txId = txHash;
+      break;
+    case 'aptos':
+      transactionData.txHash = txHash;
+      break;
+    case 'cardano':
+      transactionData.txId = txHash;
+      break;
+    case 'sui':
+      transactionData.digest = txHash;
+      break;
+    default:
+      transactionData.txHash = txHash; // Default fallback
+  }
+
+  return executeUnifiedTransaction({
+    amount,
+    recipientAddress,
+    transactionData
+  });
+}
+
+// Legacy functions for backward compatibility (all now auto-detect from global.js)
 export async function executeEthereumTransaction(amount, signedTransaction, recipientAddress = null) {
-  return executeUnifiedTransaction({
-    blockchain: 'ethereum',
-    amount,
-    recipientAddress,
-    transactionData: { signedTransaction }
-  });
+  console.warn('[DEPRECATED] Use executeWithSignedTransaction() instead - blockchain auto-detected from global.js');
+  return executeWithSignedTransaction(amount, signedTransaction, recipientAddress);
 }
 
-/**
- * Execute transaction with wallet-signed data for Solana
- * @param {number} amount - Amount in SOL
- * @param {string} signedTransaction - Signed transaction (base64)
- * @param {string} recipientAddress - Optional recipient address
- * @returns {Promise<Object>} Transaction result
- */
 export async function executeSolanaTransaction(amount, signedTransaction, recipientAddress = null) {
-  return executeUnifiedTransaction({
-    blockchain: 'solana',
-    amount,
-    recipientAddress,
-    transactionData: { signedTransaction }
-  });
+  console.warn('[DEPRECATED] Use executeWithSignedTransaction() instead - blockchain auto-detected from global.js');
+  return executeWithSignedTransaction(amount, signedTransaction, recipientAddress);
 }
 
-/**
- * Execute transaction verification for Bitcoin
- * @param {number} amount - Amount in BTC
- * @param {string} txId - Transaction ID from wallet
- * @param {string} recipientAddress - Optional recipient address
- * @returns {Promise<Object>} Transaction result
- */
 export async function executeBitcoinTransaction(amount, txId, recipientAddress = null) {
-  return executeUnifiedTransaction({
-    blockchain: 'bitcoin',
-    amount,
-    recipientAddress,
-    transactionData: { txId }
-  });
+  console.warn('[DEPRECATED] Use executeWithTransactionHash() instead - blockchain auto-detected from global.js');
+  return executeWithTransactionHash(amount, txId, recipientAddress);
 }
 
-/**
- * Execute transaction verification for Aptos
- * @param {number} amount - Amount in APT
- * @param {string} txHash - Transaction hash from wallet
- * @param {string} recipientAddress - Optional recipient address
- * @returns {Promise<Object>} Transaction result
- */
 export async function executeAptosTransaction(amount, txHash, recipientAddress = null) {
-  return executeUnifiedTransaction({
-    blockchain: 'aptos',
-    amount,
-    recipientAddress,
-    transactionData: { txHash }
-  });
+  console.warn('[DEPRECATED] Use executeWithTransactionHash() instead - blockchain auto-detected from global.js');
+  return executeWithTransactionHash(amount, txHash, recipientAddress);
 }
 
-/**
- * Execute transaction verification for Cardano
- * @param {number} amount - Amount in ADA
- * @param {string} txId - Transaction ID from wallet
- * @param {string} recipientAddress - Optional recipient address
- * @returns {Promise<Object>} Transaction result
- */
 export async function executeCardanoTransaction(amount, txId, recipientAddress = null) {
-  return executeUnifiedTransaction({
-    blockchain: 'cardano',
-    amount,
-    recipientAddress,
-    transactionData: { txId }
-  });
+  console.warn('[DEPRECATED] Use executeWithTransactionHash() instead - blockchain auto-detected from global.js');
+  return executeWithTransactionHash(amount, txId, recipientAddress);
 }
 
-/**
- * Execute transaction verification for Sui
- * @param {number} amount - Amount in SUI
- * @param {string} digest - Transaction digest from wallet
- * @param {string} recipientAddress - Optional recipient address
- * @returns {Promise<Object>} Transaction result
- */
 export async function executeSuiTransaction(amount, digest, recipientAddress = null) {
-  return executeUnifiedTransaction({
-    blockchain: 'sui',
-    amount,
-    recipientAddress,
-    transactionData: { digest }
-  });
+  console.warn('[DEPRECATED] Use executeWithTransactionHash() instead - blockchain auto-detected from global.js');
+  return executeWithTransactionHash(amount, digest, recipientAddress);
 }
 
 ////////////////////////////////////////////////////////////////////////
