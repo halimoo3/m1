@@ -1,0 +1,556 @@
+////////////////////////////////////////////////////////////////////////
+// Unified Async Transaction Handler for All Blockchain Networks
+// Supports: Ethereum, Solana, Bitcoin, Aptos, Cardano, Sui
+////////////////////////////////////////////////////////////////////////
+
+import dotenv from 'dotenv';
+dotenv.config();
+
+// Blockchain specific imports
+import { ethers, BrowserProvider, parseEther, formatEther } from 'ethers';
+import { Connection, PublicKey, Transaction, SystemProgram, LAMPORTS_PER_SOL } from '@solana/web3.js';
+import { Aptos, AptosConfig, Network } from '@aptos-labs/ts-sdk';
+import { request } from 'sats-connect';
+
+////////////////////////////////////////////////////////////////////////
+// Configuration and Constants
+////////////////////////////////////////////////////////////////////////
+
+// Network configurations (Mainnet only)
+const NETWORK_CONFIGS = {
+  ethereum: {
+    name: 'mainnet',
+    chainId: 1,
+    rpcUrl: process.env.ETHEREUM_RPC_URL || 'https://mainnet.infura.io/v3/YOUR-PROJECT-ID',
+    nativeCurrency: 'ETH',
+    decimals: 18,
+    recipientAddress: process.env.ETHEREUM_PRIVATE_WALLET_ADDRESS
+  },
+  solana: {
+    name: 'mainnet-beta',
+    rpcUrl: process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com',
+    nativeCurrency: 'SOL',
+    decimals: 9,
+    recipientAddress: process.env.SOLANA_PRIVATE_WALLET_ADDRESS
+  },
+  bitcoin: {
+    name: 'mainnet',
+    network: 'Mainnet',
+    nativeCurrency: 'BTC',
+    decimals: 8,
+    recipientAddress: process.env.BITCOIN_PRIVATE_WALLET_ADDRESS
+  },
+  aptos: {
+    name: 'mainnet',
+    network: Network.MAINNET,
+    rpcUrl: 'https://fullnode.mainnet.aptoslabs.com/v1',
+    nativeCurrency: 'APT',
+    decimals: 8,
+    recipientAddress: process.env.APTOS_PRIVATE_WALLET_ADDRESS
+  },
+  cardano: {
+    name: 'mainnet',
+    network: 'mainnet',
+    nativeCurrency: 'ADA',
+    decimals: 6,
+    recipientAddress: process.env.CARDANO_PRIVATE_WALLET_ADDRESS
+  },
+  sui: {
+    name: 'mainnet',
+    network: 'mainnet',
+    rpcUrl: 'https://fullnode.mainnet.sui.io',
+    nativeCurrency: 'SUI',
+    decimals: 9,
+    recipientAddress: process.env.SUI_PRIVATE_WALLET_ADDRESS
+  }
+};
+
+// Initialize blockchain clients
+const blockchainClients = {
+  ethereum: null, // Will be initialized per transaction
+  solana: new Connection(NETWORK_CONFIGS.solana.rpcUrl, 'confirmed'),
+  aptos: new Aptos(new AptosConfig({ network: NETWORK_CONFIGS.aptos.network })),
+  bitcoin: null, // Uses wallet providers
+  cardano: null, // Uses wallet providers
+  sui: null // Uses wallet providers
+};
+
+////////////////////////////////////////////////////////////////////////
+// Utility Functions
+////////////////////////////////////////////////////////////////////////
+
+function validateTransactionParams(blockchain, recipientAddress, amount, senderAddress) {
+  if (!blockchain || !NETWORK_CONFIGS[blockchain]) {
+    throw new Error(`Unsupported blockchain: ${blockchain}`);
+  }
+  
+  if (!recipientAddress || !amount || !senderAddress) {
+    throw new Error('Missing required parameters: recipientAddress, amount, or senderAddress');
+  }
+  
+  if (amount <= 0) {
+    throw new Error('Amount must be greater than 0');
+  }
+  
+  return true;
+}
+
+function getTokenFromBlockchain(blockchain) {
+  const tokenMap = {
+    ethereum: 'eth_token',
+    solana: 'sol_token',
+    bitcoin: 'btc_token',
+    aptos: 'apt_token',
+    cardano: 'ada_token',
+    sui: 'sui_token'
+  };
+  
+  return tokenMap[blockchain];
+}
+
+function normalizeAmount(amount, blockchain) {
+  const config = NETWORK_CONFIGS[blockchain];
+  const multiplier = Math.pow(10, config.decimals);
+  
+  switch (blockchain) {
+    case 'ethereum':
+      return parseEther(amount.toString());
+    case 'solana':
+      return Math.floor(amount * LAMPORTS_PER_SOL);
+    case 'aptos':
+      return Math.floor(amount * Math.pow(10, 8)); // APT has 8 decimals (octas)
+    case 'bitcoin':
+      return Math.floor(amount * Math.pow(10, 8)); // BTC has 8 decimals (satoshis)
+    case 'cardano':
+      return Math.floor(amount * Math.pow(10, 6)); // ADA has 6 decimals (lovelace)
+    case 'sui':
+      return Math.floor(amount * Math.pow(10, 9)); // SUI has 9 decimals (mist)
+    default:
+      return Math.floor(amount * multiplier);
+  }
+}
+
+////////////////////////////////////////////////////////////////////////
+// Blockchain-specific Transaction Handlers
+////////////////////////////////////////////////////////////////////////
+
+async function executeEthereumTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+  try {
+    console.log(`[ETHEREUM] Executing transaction: ${amount} ETH to ${recipientAddress}`);
+    
+    const provider = new BrowserProvider(walletProvider);
+    const signer = await provider.getSigner();
+    
+    const transaction = {
+      to: recipientAddress,
+      value: normalizeAmount(amount, 'ethereum'),
+      gasLimit: 21000, // Standard gas limit for ETH transfer
+    };
+    
+    const txResponse = await signer.sendTransaction(transaction);
+    console.log(`[ETHEREUM] Transaction submitted: ${txResponse.hash}`);
+    
+    // Wait for confirmation
+    const receipt = await txResponse.wait();
+    console.log(`[ETHEREUM] Transaction confirmed in block: ${receipt.blockNumber}`);
+    
+    return {
+      success: true,
+      txHash: txResponse.hash,
+      blockNumber: receipt.blockNumber,
+      gasUsed: receipt.gasUsed.toString(),
+      blockchain: 'ethereum'
+    };
+  } catch (error) {
+    console.error('[ETHEREUM] Transaction failed:', error);
+    throw new Error(`Ethereum transaction failed: ${error.message}`);
+  }
+}
+
+async function executeSolanaTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+  try {
+    console.log(`[SOLANA] Executing transaction: ${amount} SOL to ${recipientAddress}`);
+    
+    const fromPubkey = new PublicKey(senderAddress);
+    const toPubkey = new PublicKey(recipientAddress);
+    const lamports = normalizeAmount(amount, 'solana');
+    
+    const transaction = new Transaction().add(
+      SystemProgram.transfer({
+        fromPubkey,
+        toPubkey,
+        lamports,
+      })
+    );
+    
+    // Get recent blockhash
+    const { blockhash } = await blockchainClients.solana.getLatestBlockhash();
+    transaction.recentBlockhash = blockhash;
+    transaction.feePayer = fromPubkey;
+    
+    // Sign and send transaction through wallet provider
+    const signedTransaction = await walletProvider.signTransaction(transaction);
+    const signature = await blockchainClients.solana.sendRawTransaction(signedTransaction.serialize());
+    
+    console.log(`[SOLANA] Transaction submitted: ${signature}`);
+    
+    // Wait for confirmation
+    await blockchainClients.solana.confirmTransaction(signature);
+    console.log(`[SOLANA] Transaction confirmed: ${signature}`);
+    
+    return {
+      success: true,
+      txHash: signature,
+      blockchain: 'solana'
+    };
+  } catch (error) {
+    console.error('[SOLANA] Transaction failed:', error);
+    throw new Error(`Solana transaction failed: ${error.message}`);
+  }
+}
+
+async function executeBitcoinTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+  try {
+    console.log(`[BITCOIN] Executing transaction: ${amount} BTC to ${recipientAddress}`);
+    
+    const satoshis = normalizeAmount(amount, 'bitcoin');
+    
+    // Use sats-connect for Bitcoin transactions
+    const sendBtcResponse = await request('sendTransfer', {
+      recipients: [
+        {
+          address: recipientAddress,
+          amountSats: satoshis,
+        },
+      ],
+    });
+    
+    if (sendBtcResponse.status === 'success') {
+      console.log(`[BITCOIN] Transaction submitted: ${sendBtcResponse.result.txid}`);
+      
+      return {
+        success: true,
+        txHash: sendBtcResponse.result.txid,
+        blockchain: 'bitcoin'
+      };
+    } else {
+      throw new Error(`Bitcoin transaction failed: ${sendBtcResponse.error?.message || 'Unknown error'}`);
+    }
+  } catch (error) {
+    console.error('[BITCOIN] Transaction failed:', error);
+    throw new Error(`Bitcoin transaction failed: ${error.message}`);
+  }
+}
+
+async function executeAptosTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+  try {
+    console.log(`[APTOS] Executing transaction: ${amount} APT to ${recipientAddress}`);
+    
+    const octas = normalizeAmount(amount, 'aptos');
+    
+    const transaction = {
+      sender: senderAddress,
+      data: {
+        function: "0x1::coin::transfer",
+        typeArguments: ["0x1::aptos_coin::AptosCoin"],
+        functionArguments: [recipientAddress, octas.toString()],
+      },
+    };
+    
+    const response = await walletProvider.signAndSubmitTransaction(transaction);
+    console.log(`[APTOS] Transaction submitted: ${response.hash}`);
+    
+    // Wait for transaction confirmation
+    if (response.hash) {
+      await blockchainClients.aptos.waitForTransaction({ transactionHash: response.hash });
+      console.log(`[APTOS] Transaction confirmed: ${response.hash}`);
+    }
+    
+    return {
+      success: true,
+      txHash: response.hash,
+      blockchain: 'aptos'
+    };
+  } catch (error) {
+    console.error('[APTOS] Transaction failed:', error);
+    throw new Error(`Aptos transaction failed: ${error.message}`);
+  }
+}
+
+async function executeCardanoTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+  try {
+    console.log(`[CARDANO] Executing transaction: ${amount} ADA to ${recipientAddress}`);
+    
+    const lovelace = normalizeAmount(amount, 'cardano');
+    
+    // Build transaction using Cardano serialization library
+    const outputs = [{
+      address: recipientAddress,
+      amount: {
+        coin: lovelace.toString(),
+        multiasset: null
+      }
+    }];
+    
+    const tx = await walletProvider.api.buildTx({
+      outputs: outputs,
+      changeAddress: senderAddress,
+    });
+    
+    const signedTx = await walletProvider.api.signTx(tx, true);
+    const txHash = await walletProvider.api.submitTx(signedTx);
+    
+    console.log(`[CARDANO] Transaction submitted: ${txHash}`);
+    
+    return {
+      success: true,
+      txHash: txHash,
+      blockchain: 'cardano'
+    };
+  } catch (error) {
+    console.error('[CARDANO] Transaction failed:', error);
+    throw new Error(`Cardano transaction failed: ${error.message}`);
+  }
+}
+
+async function executeSuiTransaction(recipientAddress, amount, senderAddress, walletProvider) {
+  try {
+    console.log(`[SUI] Executing transaction: ${amount} SUI to ${recipientAddress}`);
+    
+    const mist = normalizeAmount(amount, 'sui');
+    
+    const txb = new TransactionBlock();
+    const [coin] = txb.splitCoins(txb.gas, [txb.pure(mist)]);
+    txb.transferObjects([coin], txb.pure(recipientAddress));
+    
+    const result = await walletProvider.signAndExecuteTransactionBlock({
+      transactionBlock: txb,
+      options: {
+        showEffects: true,
+      },
+    });
+    
+    console.log(`[SUI] Transaction submitted: ${result.digest}`);
+    
+    return {
+      success: true,
+      txHash: result.digest,
+      blockchain: 'sui'
+    };
+  } catch (error) {
+    console.error('[SUI] Transaction failed:', error);
+    throw new Error(`Sui transaction failed: ${error.message}`);
+  }
+}
+
+////////////////////////////////////////////////////////////////////////
+// Main Unified Transaction Handler
+////////////////////////////////////////////////////////////////////////
+
+/**
+ * Unified async transaction handler for all supported blockchain networks
+ * @param {Object} params - Transaction parameters
+ * @param {string} params.blockchain - Target blockchain (ethereum, solana, bitcoin, aptos, cardano, sui)
+ * @param {string} params.recipientAddress - Recipient wallet address
+ * @param {number} params.amount - Amount to transfer in native currency units
+ * @param {string} params.senderAddress - Sender wallet address (from global store)
+ * @param {string} params.walletType - Wallet type (from global store)
+ * @param {Object} params.walletProvider - Wallet provider instance
+ * @returns {Promise<Object>} Transaction result with success status and transaction details
+ */
+async function executeUnifiedTransaction({
+  blockchain,
+  recipientAddress,
+  amount,
+  senderAddress,
+  walletType,
+  walletProvider
+}) {
+  try {
+    console.log(`[UNIFIED] Starting transaction on ${blockchain.toUpperCase()}`);
+    console.log(`[UNIFIED] From: ${senderAddress} (${walletType})`);
+    console.log(`[UNIFIED] To: ${recipientAddress}`);
+    console.log(`[UNIFIED] Amount: ${amount} ${NETWORK_CONFIGS[blockchain].nativeCurrency}`);
+    
+    // Validate parameters
+    validateTransactionParams(blockchain, recipientAddress, amount, senderAddress);
+    
+    // Ensure we're using the correct recipient (use configured recipient if not specified)
+    const finalRecipient = recipientAddress || NETWORK_CONFIGS[blockchain].recipientAddress;
+    
+    if (!finalRecipient) {
+      throw new Error(`No recipient address configured for ${blockchain}`);
+    }
+    
+    // Execute blockchain-specific transaction
+    let result;
+    
+    switch (blockchain.toLowerCase()) {
+      case 'ethereum':
+        result = await executeEthereumTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        break;
+      case 'solana':
+        result = await executeSolanaTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        break;
+      case 'bitcoin':
+        result = await executeBitcoinTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        break;
+      case 'aptos':
+        result = await executeAptosTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        break;
+      case 'cardano':
+        result = await executeCardanoTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        break;
+      case 'sui':
+        result = await executeSuiTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        break;
+      default:
+        throw new Error(`Unsupported blockchain: ${blockchain}`);
+    }
+    
+    console.log(`[UNIFIED] Transaction completed successfully on ${blockchain.toUpperCase()}`);
+    
+    return {
+      ...result,
+      amount,
+      recipientAddress: finalRecipient,
+      senderAddress,
+      walletType,
+      timestamp: new Date().toISOString(),
+      currency: NETWORK_CONFIGS[blockchain].nativeCurrency
+    };
+    
+  } catch (error) {
+    console.error(`[UNIFIED] Transaction failed on ${blockchain}:`, error);
+    
+    return {
+      success: false,
+      error: error.message,
+      blockchain,
+      recipientAddress,
+      amount,
+      senderAddress,
+      walletType,
+      timestamp: new Date().toISOString()
+    };
+  }
+}
+
+////////////////////////////////////////////////////////////////////////
+// Enhanced Transaction Handler with Global Store Integration
+////////////////////////////////////////////////////////////////////////
+
+/**
+ * Transaction handler that automatically detects blockchain and wallet from global store
+ * @param {Object} globalStore - Pinia global store instance
+ * @param {string} recipientAddress - Recipient wallet address (optional, uses configured if not provided)
+ * @param {number} amount - Amount to transfer
+ * @param {Object} walletProvider - Wallet provider instance (optional, will be detected)
+ * @returns {Promise<Object>} Transaction result
+ */
+async function executeTransactionFromGlobalStore(globalStore, recipientAddress, amount, walletProvider = null) {
+  try {
+    const {
+      crypto_selected,
+      wallet_selected,
+      wallet_connected_address,
+      is_authenticated
+    } = globalStore;
+    
+    if (!is_authenticated) {
+      throw new Error('User is not authenticated. Please connect wallet first.');
+    }
+    
+    const blockchain = crypto_selected;
+    const walletType = wallet_selected;
+    const senderAddress = wallet_connected_address;
+    
+    console.log(`[GLOBAL_STORE] Detected: ${blockchain} / ${walletType} / ${senderAddress}`);
+    
+    // If wallet provider not provided, try to get it from window/global objects
+    if (!walletProvider) {
+      walletProvider = await detectWalletProvider(blockchain, walletType);
+    }
+    
+    return await executeUnifiedTransaction({
+      blockchain,
+      recipientAddress,
+      amount,
+      senderAddress,
+      walletType,
+      walletProvider
+    });
+    
+  } catch (error) {
+    console.error('[GLOBAL_STORE] Transaction failed:', error);
+    throw error;
+  }
+}
+
+/**
+ * Detect wallet provider based on blockchain and wallet type
+ * @param {string} blockchain - Target blockchain
+ * @param {string} walletType - Wallet type
+ * @returns {Object} Wallet provider instance
+ */
+async function detectWalletProvider(blockchain, walletType) {
+  // This is a simplified version - in a real implementation,
+  // you'd have more sophisticated provider detection
+  
+  const providerMap = {
+    ethereum: {
+      metamask: window?.ethereum,
+      coinbase: window?.coinbaseWalletExtension,
+      trust: window?.trustwallet,
+      exodus: window?.exodus?.ethereum,
+      enkrypt: window?.enkrypt?.providers?.ethereum
+    },
+    solana: {
+      phantom: window?.phantom?.solana,
+      solflare: window?.solflare,
+      mathwallet: window?.solana,
+      coin98: window?.coin98?.sol,
+      exodus: window?.exodus?.solana
+    },
+    bitcoin: {
+      xverse: window?.XverseProviders?.BitcoinProvider,
+      unisat: window?.unisat,
+      leather: window?.LeatherProvider
+    },
+    aptos: {
+      petra: window?.aptos,
+      martian: window?.martian,
+      pontem: window?.pontem
+    },
+    cardano: {
+      lace: window?.cardano?.lace,
+      eternl: window?.cardano?.eternl,
+      yoroi: window?.cardano?.yoroi,
+      typhon: window?.cardano?.typhoncip30 || window?.cardano?.typhon
+    },
+    sui: {
+      suiet: window?.suiet,
+      nightly: window?.nightly,
+      phantom: window?.phantom?.sui
+    }
+  };
+  
+  const provider = providerMap[blockchain]?.[walletType];
+  
+  if (!provider) {
+    throw new Error(`Wallet provider not found for ${blockchain}/${walletType}`);
+  }
+  
+  return provider;
+}
+
+////////////////////////////////////////////////////////////////////////
+// Export Functions
+////////////////////////////////////////////////////////////////////////
+
+export {
+  executeUnifiedTransaction,
+  executeTransactionFromGlobalStore,
+  detectWalletProvider,
+  NETWORK_CONFIGS
+};
