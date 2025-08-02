@@ -20,6 +20,7 @@
     "redis:docker:down": "docker-compose -f docker-compose.redis.yml down",
     "redis:docker:logs": "docker-compose -f docker-compose.redis.yml logs -f redis",
     "setup:verify": "node scripts/verify-setup.js",
+    "test:redis": "node scripts/test-redis-integration.js",
     "preview": "vite preview"
   },
   "dependencies": {
