@@ -29,7 +29,7 @@ import createAuthRouterSolana from './routes/authSolana.js';
 import CreateProtectedRoutes from './routes/protected.js';
 import CreateUnprotectedRoutes from './routes/unprotected.js';
 
-import './scripts/data.js'; // Import the data module to initialize the database connection
+import { initializeRedis } from './scripts/data.js'; // Import the data module
 // import './scripts/websocketServer.js'; // Import the WebSocket server
 
 
