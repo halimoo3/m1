@@ -529,25 +529,25 @@ async function executeUnifiedTransaction({
     
     // Execute blockchain-specific transaction
     let result;
-    
+
     switch (blockchain.toLowerCase()) {
       case 'ethereum':
-        result = await executeEthereumTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        result = await executeEthereumTransaction(finalRecipient, amount, senderAddress, transactionData);
         break;
       case 'solana':
-        result = await executeSolanaTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        result = await executeSolanaTransaction(finalRecipient, amount, senderAddress, transactionData);
         break;
       case 'bitcoin':
-        result = await executeBitcoinTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        result = await executeBitcoinTransaction(finalRecipient, amount, senderAddress, transactionData);
         break;
       case 'aptos':
-        result = await executeAptosTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        result = await executeAptosTransaction(finalRecipient, amount, senderAddress, transactionData);
         break;
       case 'cardano':
-        result = await executeCardanoTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        result = await executeCardanoTransaction(finalRecipient, amount, senderAddress, transactionData);
         break;
       case 'sui':
-        result = await executeSuiTransaction(finalRecipient, amount, senderAddress, walletProvider);
+        result = await executeSuiTransaction(finalRecipient, amount, senderAddress, transactionData);
         break;
       default:
         throw new Error(`Unsupported blockchain: ${blockchain}`);
