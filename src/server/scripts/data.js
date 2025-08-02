@@ -21,28 +21,59 @@ const pool = new Pool({
 
 ////////////////////////////////////////////////////////////////
 
-let redisClient = null;
-let redisConnected = false;
+// In-memory storage as fallback for Redis
+const memoryStore = new Map();
+
+// Mock Redis client with in-memory functionality
+const mockRedisClient = {
+    keys: async (pattern) => {
+        const keys = Array.from(memoryStore.keys());
+        if (pattern.includes('*')) {
+            const prefix = pattern.replace('*', '');
+            return keys.filter(key => key.startsWith(prefix));
+        }
+        return keys.filter(key => key === pattern);
+    },
+    del: async (key) => {
+        memoryStore.delete(key);
+        return 1;
+    },
+    set: async (key, value, options) => {
+        memoryStore.set(key, value);
+        if (options && options.EX) {
+            // Simple expiration - in production you'd want proper cleanup
+            setTimeout(() => memoryStore.delete(key), options.EX * 1000);
+        }
+        return 'OK';
+    },
+    get: async (key) => {
+        return memoryStore.get(key) || null;
+    }
+};
+
+let redisClient = mockRedisClient;
+let redisConnected = true; // Always true for mock client
 
 async function initializeRedis() {
     try {
-        redisClient = redis.createClient({
+        const realRedisClient = redis.createClient({
             url: process.env.REDIS_URL,
             password: process.env.REDIS_PASSWORD,
         });
 
-        redisClient.on('error', (error) => {
+        realRedisClient.on('error', (error) => {
             console.error('[REDIS] Connection error:', error);
         });
 
-        await redisClient.connect();
+        await realRedisClient.connect();
+        redisClient = realRedisClient;
         redisConnected = true;
         console.log('[REDIS] Connected successfully');
     } catch (error) {
         console.error('[REDIS] Failed to connect:', error);
-        console.log('[REDIS] Continuing without Redis - some features may be limited');
-        redisClient = null;
-        redisConnected = false;
+        console.log('[REDIS] Using in-memory storage as fallback');
+        redisClient = mockRedisClient;
+        redisConnected = true; // Still true because we have fallback
     }
 }
 
