@@ -4,6 +4,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import fs from 'fs';
 import { getSupportedNetworks } from '../scripts/unifiedTransactionHandler.js';
+import { validateMainnetReadiness, simulateTransactionFlows } from '../scripts/mainnetReadinessValidator.js';
 
 import dotenv from 'dotenv';
 dotenv.config();
