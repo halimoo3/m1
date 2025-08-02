@@ -88,9 +88,14 @@
       <div v-if="showRecent && recentTransactions.length > 0" class="recent-section">
         <div class="section-header">
           <h4 class="section-title">Recent</h4>
-          <button class="view-all-btn" @click="$emit('view-all')">
-            View All
-          </button>
+          <div class="section-controls">
+            <button class="view-logs-btn" @click="toggleLogTable">
+              {{ showLogTable ? 'Hide Logs' : 'View Logs' }}
+            </button>
+            <button class="view-all-btn" @click="$emit('view-all')">
+              View All
+            </button>
+          </div>
         </div>
         
         <div class="recent-list">
@@ -107,10 +112,26 @@
         </div>
       </div>
       
+      <!-- Transaction Log Table -->
+      <div v-if="showLogTable" class="log-table-section">
+        <div class="section-header">
+          <h4 class="section-title">Transaction History</h4>
+          <button class="close-logs-btn" @click="toggleLogTable">
+            ✕
+          </button>
+        </div>
+        <TransactionLogTable />
+      </div>
+
       <!-- Empty State -->
-      <div v-if="totalCount === 0" class="empty-state">
+      <div v-if="totalCount === 0 && !showLogTable" class="empty-state">
         <div class="empty-icon">📭</div>
         <div class="empty-text">No transactions yet</div>
+        <div class="empty-actions">
+          <button class="view-logs-btn" @click="toggleLogTable">
+            View Transaction Logs
+          </button>
+        </div>
       </div>
     </div>
     
@@ -134,12 +155,14 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useTransactionStatusStore } from '../../stores/transactionStatus.js';
 import TransactionStatusIndicator from './TransactionStatusIndicator.vue';
 import TransactionNotification from './TransactionNotification.vue';
+import TransactionLogTable from './TransactionLogTable.vue';
 
 export default {
   name: 'TransactionStatusDashboard',
   components: {
     TransactionStatusIndicator,
-    TransactionNotification
+    TransactionNotification,
+    TransactionLogTable
   },
   props: {
     showStats: {
@@ -169,12 +192,17 @@ export default {
     showOnlyImportantNotifications: {
       type: Boolean,
       default: false
+    },
+    showLogTableByDefault: {
+      type: Boolean,
+      default: false
     }
   },
-  emits: ['view-all', 'transaction-click'],
+  emits: ['view-all', 'transaction-click', 'toggle-logs'],
   setup(props, { emit }) {
     const statusStore = useTransactionStatusStore();
     const isMinimized = ref(props.defaultMinimized);
+    const showLogTable = ref(props.showLogTableByDefault);
     
     // Computed properties
     const isConnected = computed(() => statusStore.isConnected);
@@ -208,6 +236,11 @@ export default {
         isMinimized.value = !isMinimized.value;
       }
     };
+
+    const toggleLogTable = () => {
+      showLogTable.value = !showLogTable.value;
+      emit('toggle-logs', showLogTable.value);
+    };
     
     // Lifecycle
     onMounted(() => {
@@ -219,6 +252,7 @@ export default {
     
     return {
       isMinimized,
+      showLogTable,
       isConnected,
       activeTransactions,
       recentTransactions,
@@ -227,7 +261,8 @@ export default {
       failedCount,
       totalCount,
       recentSuccessCount,
-      toggleMinimized
+      toggleMinimized,
+      toggleLogTable
     };
   }
 };
@@ -451,7 +486,14 @@ export default {
   font-weight: 500;
 }
 
-.view-all-btn {
+.section-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.view-all-btn,
+.view-logs-btn {
   background: none;
   border: 1px solid var(--primary-color, #007bff);
   color: var(--primary-color, #007bff);
@@ -462,9 +504,36 @@ export default {
   transition: all 0.2s ease;
 }
 
-.view-all-btn:hover {
+.view-all-btn:hover,
+.view-logs-btn:hover {
   background: var(--primary-color, #007bff);
   color: white;
+}
+
+.view-logs-btn {
+  border-color: #28a745;
+  color: #28a745;
+}
+
+.view-logs-btn:hover {
+  background: #28a745;
+  color: white;
+}
+
+.close-logs-btn {
+  background: none;
+  border: none;
+  color: #6c757d;
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.close-logs-btn:hover {
+  background: #f8f9fa;
+  color: #495057;
 }
 
 /* Transaction Grid */
@@ -507,6 +576,21 @@ export default {
   opacity: 1;
 }
 
+/* Log Table Section */
+.log-table-section {
+  margin-bottom: 16px;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.log-table-section .section-header {
+  background: #f8f9fa;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e9ecef;
+  margin-bottom: 0;
+}
+
 /* Empty State */
 .empty-state {
   text-align: center;
@@ -521,6 +605,18 @@ export default {
 
 .empty-text {
   font-size: 0.875rem;
+  margin-bottom: 12px;
+}
+
+.empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.empty-actions .view-logs-btn {
+  font-size: 0.8rem;
+  padding: 6px 12px;
 }
 
 /* Floating Count */
@@ -569,6 +665,18 @@ export default {
     flex-direction: column;
     align-items: flex-start;
     gap: 4px;
+  }
+
+  .section-controls {
+    flex-direction: column;
+    width: 100%;
+    gap: 4px;
+  }
+
+  .section-controls .view-all-btn,
+  .section-controls .view-logs-btn {
+    width: 100%;
+    justify-content: center;
   }
 }
 
