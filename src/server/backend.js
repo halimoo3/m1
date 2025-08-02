@@ -30,6 +30,7 @@ import CreateProtectedRoutes from './routes/protected.js';
 import CreateUnprotectedRoutes from './routes/unprotected.js';
 
 import { initializeRedis } from './scripts/data.js'; // Import the data module
+import { startRedisIfNeeded } from './scripts/redisManager.js'; // Import Redis manager
 // import './scripts/websocketServer.js'; // Import the WebSocket server
 
 
@@ -39,6 +40,9 @@ import { initializeRedis } from './scripts/data.js'; // Import the data module
 ////////////////////////////////////////////////////////////////////////
 
 async function startServer() {
+    // Try to start Redis automatically if needed
+    await startRedisIfNeeded();
+
     // Initialize Redis from data module
     await initializeRedis();
 
