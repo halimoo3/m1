@@ -61,9 +61,9 @@ export async function executeUnifiedTransaction({
       throw new Error('No authentication token found. Please re-authenticate.');
     }
     
-    // Execute transaction via backend API
+    // Execute transaction via backend API using auto-detected configuration
     const response = await axios.post('/api/transaction/execute', {
-      blockchain: selectedBlockchain,
+      blockchain,
       recipientAddress,
       amount,
       walletType,
