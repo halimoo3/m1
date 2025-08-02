@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { checkRedisRunning, ensureRedisDataDirectory } from '../src/server/scripts/redisManager.js';
-import { initializeRedis } from '../src/server/scripts/data.js';
 import dotenv from 'dotenv';
 
 dotenv.config();
