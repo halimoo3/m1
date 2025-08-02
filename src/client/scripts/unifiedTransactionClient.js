@@ -25,6 +25,9 @@ export async function executeUnifiedTransaction({
   transactionData,
   recipientAddress = null
 }) {
+  const statusStore = useTransactionStatusStore();
+  let txId = null;
+
   try {
     const globalStore = useGlobalStore();
 
@@ -33,6 +36,16 @@ export async function executeUnifiedTransaction({
     const walletType = globalStore.wallet_selected;
     const senderAddress = globalStore.wallet_connected_address;
     const isAuthenticated = globalStore.is_authenticated;
+
+    // Create transaction tracking entry
+    txId = statusStore.addTransaction({
+      blockchain,
+      walletType,
+      amount,
+      recipientAddress,
+      senderAddress,
+      ...transactionData
+    });
 
     // Validate global configuration
     if (!isAuthenticated) {
