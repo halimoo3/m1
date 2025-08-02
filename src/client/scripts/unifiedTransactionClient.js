@@ -12,42 +12,51 @@ import { useGlobalStore } from '../stores/global.js';
 
 /**
  * Execute a unified transaction across all supported blockchains
+ * Automatically reads configuration from global.js - no manual selection required
  * @param {Object} params - Transaction parameters
- * @param {string} params.blockchain - Target blockchain (optional, will auto-detect from store)
- * @param {string} params.recipientAddress - Recipient address (optional, uses configured default)
  * @param {number} params.amount - Amount to transfer in native currency
  * @param {Object} params.transactionData - Signed transaction or transaction hash
+ * @param {string} params.recipientAddress - Recipient address (optional, uses configured default)
  * @returns {Promise<Object>} Transaction result
  */
 export async function executeUnifiedTransaction({
-  blockchain = null,
-  recipientAddress = null,
   amount,
-  transactionData
+  transactionData,
+  recipientAddress = null
 }) {
   try {
     const globalStore = useGlobalStore();
-    
-    // Auto-detect blockchain and wallet info from global store
-    const selectedBlockchain = blockchain || globalStore.crypto_selected;
+
+    // Auto-detect ALL parameters from global store (no manual input required)
+    const blockchain = globalStore.crypto_selected;
     const walletType = globalStore.wallet_selected;
     const senderAddress = globalStore.wallet_connected_address;
     const isAuthenticated = globalStore.is_authenticated;
-    
+
+    // Validate global configuration
     if (!isAuthenticated) {
-      throw new Error('User not authenticated. Please connect your wallet first.');
+      throw new Error('User not authenticated in global configuration. Please connect your wallet first.');
     }
-    
-    if (!selectedBlockchain || !walletType || !senderAddress) {
-      throw new Error('Missing blockchain or wallet information. Please ensure wallet is connected.');
+
+    if (!blockchain) {
+      throw new Error('No blockchain selected in global configuration. Please set crypto_selected in global.js');
     }
-    
-    console.log(`[UNIFIED_CLIENT] Executing ${amount} ${selectedBlockchain.toUpperCase()} transaction`);
+
+    if (!walletType) {
+      throw new Error('No wallet type selected in global configuration. Please set wallet_selected in global.js');
+    }
+
+    if (!senderAddress) {
+      throw new Error('No wallet address found in global configuration. Please ensure wallet_connected_address is set.');
+    }
+
+    console.log(`[UNIFIED_CLIENT] Auto-detected from global.js: ${blockchain.toUpperCase()} / ${walletType}`);
+    console.log(`[UNIFIED_CLIENT] Executing ${amount} ${blockchain.toUpperCase()} transaction`);
     console.log(`[UNIFIED_CLIENT] From: ${senderAddress} (${walletType})`);
     console.log(`[UNIFIED_CLIENT] To: ${recipientAddress || 'configured recipient'}`);
-    
-    // Get authentication token
-    const token = getAuthToken(selectedBlockchain);
+
+    // Get authentication token for the detected blockchain
+    const token = getAuthToken(blockchain);
     if (!token) {
       throw new Error('No authentication token found. Please re-authenticate.');
     }
