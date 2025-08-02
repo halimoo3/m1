@@ -30,7 +30,7 @@ import CreateProtectedRoutes from './routes/protected.js';
 import CreateUnprotectedRoutes from './routes/unprotected.js';
 
 import './scripts/data.js'; // Import the data module to initialize the database connection
-import './scripts/websocketServer.js'; // Import the WebSocket server
+// import './scripts/websocketServer.js'; // Import the WebSocket server
 
 
 // import './scripts/imagenAi.js'
