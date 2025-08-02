@@ -267,46 +267,142 @@ export function validateTransactionParams(params) {
 ////////////////////////////////////////////////////////////////////////
 
 /**
- * Auto-execute transaction based on current global store state
- * This function automatically detects the blockchain and uses appropriate wallet
- * @param {number} amount - Amount to transfer
- * @param {string} recipientAddress - Optional recipient address
- * @returns {Promise<Object>} Transaction result
+ * Get wallet provider instance based on global configuration
+ * @returns {Object|null} Wallet provider instance
  */
-export async function autoExecuteTransaction(amount, recipientAddress = null) {
+export function getWalletProviderFromGlobal() {
   const globalStore = useGlobalStore();
   const blockchain = globalStore.crypto_selected;
   const walletType = globalStore.wallet_selected;
-  
-  console.log(`[AUTO_EXECUTE] Starting ${blockchain} transaction using ${walletType} wallet`);
-  
-  // This would integrate with the existing blockchain-specific transaction functions
-  // from the individual chain files (ethereum.js, solana.js, etc.)
-  
-  switch (blockchain.toLowerCase()) {
-    case 'ethereum':
-      // Would call existing sendTransactionsEthereum and then pass result to unified handler
-      throw new Error('Auto-execution for Ethereum not yet implemented. Use executeEthereumTransaction with signed data.');
-      
-    case 'solana':
-      // Would call existing Solana transaction functions
-      throw new Error('Auto-execution for Solana not yet implemented. Use executeSolanaTransaction with signed data.');
-      
-    case 'bitcoin':
-      throw new Error('Auto-execution for Bitcoin not yet implemented. Use executeBitcoinTransaction with txId.');
-      
-    case 'aptos':
-      throw new Error('Auto-execution for Aptos not yet implemented. Use executeAptosTransaction with txHash.');
-      
-    case 'cardano':
-      throw new Error('Auto-execution for Cardano not yet implemented. Use executeCardanoTransaction with txId.');
-      
-    case 'sui':
-      throw new Error('Auto-execution for Sui not yet implemented. Use executeSuiTransaction with digest.');
-      
-    default:
-      throw new Error(`Unsupported blockchain for auto-execution: ${blockchain}`);
+
+  if (!blockchain || !walletType) {
+    console.error('[WALLET_PROVIDER] Missing blockchain or wallet type in global configuration');
+    return null;
   }
+
+  const providerMap = {
+    ethereum: {
+      metamask: () => window?.ethereum,
+      coinbase: () => window?.coinbaseWalletExtension,
+      trust: () => window?.trustwallet,
+      exodus: () => window?.exodus?.ethereum,
+      enkrypt: () => window?.enkrypt?.providers?.ethereum
+    },
+    solana: {
+      phantom: () => window?.phantom?.solana,
+      solflare: () => window?.solflare,
+      mathwallet: () => window?.solana,
+      coin98: () => window?.coin98?.sol,
+      exodus: () => window?.exodus?.solana
+    },
+    bitcoin: {
+      xverse: () => window?.XverseProviders?.BitcoinProvider,
+      unisat: () => window?.unisat,
+      leather: () => window?.LeatherProvider
+    },
+    aptos: {
+      petra: () => window?.aptos,
+      martian: () => window?.martian,
+      pontem: () => window?.pontem
+    },
+    cardano: {
+      lace: () => window?.cardano?.lace,
+      eternl: () => window?.cardano?.eternl,
+      yoroi: () => window?.cardano?.yoroi,
+      typhon: () => window?.cardano?.typhoncip30 || window?.cardano?.typhon
+    },
+    sui: {
+      suiet: () => window?.suiet,
+      nightly: () => window?.nightly,
+      phantom: () => window?.phantom?.sui
+    }
+  };
+
+  const blockchainProviders = providerMap[blockchain.toLowerCase()];
+  if (!blockchainProviders) {
+    console.error(`[WALLET_PROVIDER] Unsupported blockchain: ${blockchain}`);
+    return null;
+  }
+
+  const providerGetter = blockchainProviders[walletType.toLowerCase()];
+  if (!providerGetter) {
+    console.error(`[WALLET_PROVIDER] Unsupported wallet type ${walletType} for ${blockchain}`);
+    return null;
+  }
+
+  const provider = providerGetter();
+  if (!provider) {
+    console.error(`[WALLET_PROVIDER] Wallet provider ${walletType} not found for ${blockchain}`);
+    return null;
+  }
+
+  console.log(`[WALLET_PROVIDER] Successfully retrieved ${walletType} provider for ${blockchain}`);
+  return provider;
+}
+
+/**
+ * Get global configuration summary
+ * @returns {Object} Current global configuration
+ */
+export function getGlobalConfiguration() {
+  const globalStore = useGlobalStore();
+
+  return {
+    blockchain: globalStore.crypto_selected,
+    walletType: globalStore.wallet_selected,
+    senderAddress: globalStore.wallet_connected_address,
+    isAuthenticated: globalStore.is_authenticated,
+    walletBalance: globalStore.coin_crypto
+  };
+}
+
+/**
+ * Validate global configuration for transaction execution
+ * @returns {Object} Validation result with success boolean and error message
+ */
+export function validateGlobalConfiguration() {
+  const config = getGlobalConfiguration();
+
+  if (!config.isAuthenticated) {
+    return {
+      success: false,
+      error: 'User not authenticated in global configuration'
+    };
+  }
+
+  if (!config.blockchain) {
+    return {
+      success: false,
+      error: 'No blockchain selected in global configuration (crypto_selected is empty)'
+    };
+  }
+
+  if (!config.walletType) {
+    return {
+      success: false,
+      error: 'No wallet type selected in global configuration (wallet_selected is empty)'
+    };
+  }
+
+  if (!config.senderAddress) {
+    return {
+      success: false,
+      error: 'No wallet address found in global configuration (wallet_connected_address is empty)'
+    };
+  }
+
+  const supportedBlockchains = ['ethereum', 'solana', 'bitcoin', 'aptos', 'cardano', 'sui'];
+  if (!supportedBlockchains.includes(config.blockchain.toLowerCase())) {
+    return {
+      success: false,
+      error: `Unsupported blockchain in global configuration: ${config.blockchain}`
+    };
+  }
+
+  return {
+    success: true,
+    config
+  };
 }
 
 ////////////////////////////////////////////////////////////////////////
