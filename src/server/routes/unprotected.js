@@ -3,6 +3,7 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import fs from 'fs';
+import { getSupportedNetworks } from '../scripts/unifiedTransactionHandler.js';
 
 import dotenv from 'dotenv';
 dotenv.config();
