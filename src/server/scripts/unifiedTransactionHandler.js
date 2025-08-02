@@ -40,7 +40,7 @@ const NETWORK_CONFIGS = {
   },
   aptos: {
     name: 'mainnet',
-    network: Network.MAINNET,
+    network: 'mainnet',
     rpcUrl: 'https://fullnode.mainnet.aptoslabs.com/v1',
     nativeCurrency: 'APT',
     decimals: 8,
