@@ -5,15 +5,31 @@ import dotenv from 'dotenv';
 import redis from 'redis';
 dotenv.config();
 
-const redisClient = redis.createClient({
-  url: process.env.REDIS_URL,
-  password: process.env.REDIS_PASSWORD,
-});
+// In-memory revoked tokens store as fallback
+const revokedTokensMemory = new Set();
 
-await redisClient.connect().catch((error) => {
-  console.error('Redis connection failed', error);
-  process.exit(1);
-});
+let redisClient = null;
+let redisConnected = false;
+
+// Initialize Redis connection
+async function initJwtRedis() {
+  try {
+    redisClient = redis.createClient({
+      url: process.env.REDIS_URL,
+      password: process.env.REDIS_PASSWORD,
+    });
+    await redisClient.connect();
+    redisConnected = true;
+    console.log('[JWT] Redis connected for JWT management');
+  } catch (error) {
+    console.error('[JWT] Redis connection failed, using in-memory token revocation', error);
+    redisClient = null;
+    redisConnected = false;
+  }
+}
+
+// Call initialization
+initJwtRedis();
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
 const REFRESH_SECRET = new TextEncoder().encode(process.env.REFRESH_SECRET);
