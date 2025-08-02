@@ -119,11 +119,13 @@ console.log('\n📚 Dependencies');
 console.log('-'.repeat(30));
 
 try {
-  const packageJson = await import(join(projectRoot, 'package.json'), { assert: { type: 'json' }});
-  const deps = { ...packageJson.default.dependencies, ...packageJson.default.devDependencies };
-  
+  const { readFileSync } = await import('fs');
+  const packageJsonContent = readFileSync(join(projectRoot, 'package.json'), 'utf8');
+  const packageJson = JSON.parse(packageJsonContent);
+  const deps = { ...packageJson.dependencies, ...packageJson.devDependencies };
+
   const redisDeps = ['redis', 'concurrently', 'dotenv'];
-  
+
   redisDeps.forEach(dep => {
     if (deps[dep]) {
       checkPass(`${dep} is installed (${deps[dep]})`);
@@ -131,9 +133,9 @@ try {
       checkFail(`${dep} is missing`);
     }
   });
-  
+
 } catch (error) {
-  checkFail('Could not check dependencies');
+  checkFail(`Could not check dependencies: ${error.message}`);
 }
 
 // Final Summary
