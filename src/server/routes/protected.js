@@ -120,6 +120,17 @@ const CreateProtectedRoutes = (redisClient) => {
         return res.status(400).json({ error: 'Amount must be greater than 0' });
       }
 
+      // Emit transaction started event
+      if (global.io) {
+        global.io.emit('transaction_status_update', {
+          userId: user.address,
+          status: 'confirming',
+          blockchain,
+          amount,
+          timestamp: new Date().toISOString()
+        });
+      }
+
       // Execute unified transaction
       const result = await executeUnifiedTransaction({
         blockchain: blockchain.toLowerCase(),
@@ -132,6 +143,20 @@ const CreateProtectedRoutes = (redisClient) => {
 
       if (result.success) {
         console.log(`[UNIFIED_TRANSACTION] Success: ${result.txHash} on ${blockchain}`);
+
+        // Emit success event
+        if (global.io) {
+          global.io.emit('transaction_completed', {
+            userId: user.address,
+            success: true,
+            txHash: result.txHash,
+            blockchain,
+            amount,
+            data: result,
+            timestamp: new Date().toISOString()
+          });
+        }
+
         res.json({
           success: true,
           transaction: result,
@@ -139,6 +164,19 @@ const CreateProtectedRoutes = (redisClient) => {
         });
       } else {
         console.error(`[UNIFIED_TRANSACTION] Failed: ${result.error}`);
+
+        // Emit failure event
+        if (global.io) {
+          global.io.emit('transaction_completed', {
+            userId: user.address,
+            success: false,
+            error: result.error,
+            blockchain,
+            amount,
+            timestamp: new Date().toISOString()
+          });
+        }
+
         res.status(400).json({
           success: false,
           error: result.error,
@@ -148,6 +186,19 @@ const CreateProtectedRoutes = (redisClient) => {
 
     } catch (error) {
       console.error('[UNIFIED_TRANSACTION] Server error:', error);
+
+      // Emit error event
+      if (global.io) {
+        global.io.emit('transaction_completed', {
+          userId: req.user?.address,
+          success: false,
+          error: error.message,
+          blockchain: req.body?.blockchain,
+          amount: req.body?.amount,
+          timestamp: new Date().toISOString()
+        });
+      }
+
       res.status(500).json({
         error: 'Transaction execution failed',
         details: error.message
