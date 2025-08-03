@@ -3,6 +3,8 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import fs from 'fs';
+import { getSupportedNetworks } from '../scripts/unifiedTransactionHandler.js';
+import { validateMainnetReadiness, simulateTransactionFlows } from '../scripts/mainnetReadinessValidator.js';
 
 import dotenv from 'dotenv';
 dotenv.config();
@@ -75,6 +77,61 @@ const CreateUnprotectedRoutes = (redisClient) => {
     } catch (error) {
       console.error('[BACKEND] Error fetching ANKR_RPC:', error);
       res.status(500).json({ error: 'Server error' });
+    }
+  });
+
+  router.get('/networks/supported', (req, res) => {
+    try {
+      const networks = getSupportedNetworks();
+      res.json(networks);
+    } catch (error) {
+      console.error('[BACKEND] Error fetching supported networks:', error);
+      res.status(500).json({ error: 'Failed to fetch supported networks' });
+    }
+  });
+
+  router.get('/mainnet/validate', async (req, res) => {
+    try {
+      console.log('[MAINNET] Starting comprehensive Mainnet readiness validation...');
+      const validation = await validateMainnetReadiness();
+
+      res.json({
+        success: true,
+        mainnetReady: validation.allReady,
+        summary: validation.summary,
+        details: validation.results,
+        timestamp: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error('[MAINNET] Validation failed:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Mainnet validation failed',
+        details: error.message
+      });
+    }
+  });
+
+  router.get('/mainnet/simulate', async (req, res) => {
+    try {
+      console.log('[MAINNET] Starting transaction flow simulation...');
+      const simulations = await simulateTransactionFlows();
+
+      const allSuccessful = Object.values(simulations).every(sim => sim.success);
+
+      res.json({
+        success: true,
+        allFlowsReady: allSuccessful,
+        simulations,
+        timestamp: new Date().toISOString()
+      });
+    } catch (error) {
+      console.error('[MAINNET] Simulation failed:', error);
+      res.status(500).json({
+        success: false,
+        error: 'Transaction flow simulation failed',
+        details: error.message
+      });
     }
   });
 

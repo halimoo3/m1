@@ -5,15 +5,31 @@ import dotenv from 'dotenv';
 import redis from 'redis';
 dotenv.config();
 
-const redisClient = redis.createClient({
-  url: process.env.REDIS_URL,
-  password: process.env.REDIS_PASSWORD,
-});
+// In-memory revoked tokens store as fallback
+const revokedTokensMemory = new Set();
 
-await redisClient.connect().catch((error) => {
-  console.error('Redis connection failed', error);
-  process.exit(1);
-});
+let redisClient = null;
+let redisConnected = false;
+
+// Initialize Redis connection
+async function initJwtRedis() {
+  try {
+    redisClient = redis.createClient({
+      url: process.env.REDIS_URL,
+      password: process.env.REDIS_PASSWORD,
+    });
+    await redisClient.connect();
+    redisConnected = true;
+    console.log('[JWT] Redis connected for JWT management');
+  } catch (error) {
+    console.error('[JWT] Redis connection failed, using in-memory token revocation', error);
+    redisClient = null;
+    redisConnected = false;
+  }
+}
+
+// Call initialization
+initJwtRedis();
 
 const JWT_SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
 const REFRESH_SECRET = new TextEncoder().encode(process.env.REFRESH_SECRET);
@@ -107,9 +123,16 @@ async function verifyRefreshToken(token) {
 
 async function revokeJWT(token) {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET, { complete: true });
-    const exp = payload.exp ? Math.floor(payload.exp - Date.now() / 1000) : 900;
-    await redisClient.set(`revoked_jwt:${token}`, '1', 'EX', exp);
+    if (redisConnected && redisClient) {
+      const { payload } = await jwtVerify(token, JWT_SECRET, { complete: true });
+      const exp = payload.exp ? Math.floor(payload.exp - Date.now() / 1000) : 900;
+      await redisClient.set(`revoked_jwt:${token}`, '1', 'EX', exp);
+    } else {
+      // Fallback to in-memory storage
+      revokedTokensMemory.add(token);
+      // Clean up after 15 minutes (default JWT expiry)
+      setTimeout(() => revokedTokensMemory.delete(token), 15 * 60 * 1000);
+    }
   } catch (err) {
     console.error('[JWT] Error revoking JWT:', err);
     throw err;
@@ -118,13 +141,20 @@ async function revokeJWT(token) {
 
 async function isTokenRevoked(token) {
   try {
-    if (!redisClient.isOpen) await redisClient.connect();
-    const exists = await redisClient.exists(`revoked_jwt:${token}`);
-    if (exists) console.warn('[JWT] Token is revoked:', token.substring(0, 16) + '...');
-    return exists; // 1 if revoked, 0 if not
+    if (redisConnected && redisClient) {
+      if (!redisClient.isOpen) await redisClient.connect();
+      const exists = await redisClient.exists(`revoked_jwt:${token}`);
+      if (exists) console.warn('[JWT] Token is revoked:', token.substring(0, 16) + '...');
+      return exists; // 1 if revoked, 0 if not
+    } else {
+      // Fallback to in-memory storage
+      const isRevoked = revokedTokensMemory.has(token);
+      if (isRevoked) console.warn('[JWT] Token is revoked:', token.substring(0, 16) + '...');
+      return isRevoked;
+    }
   } catch (err) {
     console.error('[JWT] Error checking if token is revoked:', err);
-    throw err;
+    return false; // If we can't check, assume not revoked
   }
 }
 

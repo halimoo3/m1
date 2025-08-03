@@ -21,19 +21,61 @@ const pool = new Pool({
 
 ////////////////////////////////////////////////////////////////
 
-const redisClient = redis.createClient({
-    url: process.env.REDIS_URL,
-    password: process.env.REDIS_PASSWORD,
-});
+// In-memory storage as fallback for Redis
+const memoryStore = new Map();
 
-redisClient.on('error', (error) => {
-    console.error('[REDIS] Connection error:', error);
-});
+// Mock Redis client with in-memory functionality
+const mockRedisClient = {
+    keys: async (pattern) => {
+        const keys = Array.from(memoryStore.keys());
+        if (pattern.includes('*')) {
+            const prefix = pattern.replace('*', '');
+            return keys.filter(key => key.startsWith(prefix));
+        }
+        return keys.filter(key => key === pattern);
+    },
+    del: async (key) => {
+        memoryStore.delete(key);
+        return 1;
+    },
+    set: async (key, value, options) => {
+        memoryStore.set(key, value);
+        if (options && options.EX) {
+            // Simple expiration - in production you'd want proper cleanup
+            setTimeout(() => memoryStore.delete(key), options.EX * 1000);
+        }
+        return 'OK';
+    },
+    get: async (key) => {
+        return memoryStore.get(key) || null;
+    }
+};
 
-await redisClient.connect().catch((error) => {
-    console.error('[REDIS] Failed to connect:', error);
-    process.exit(1);
-});
+let redisClient = mockRedisClient;
+let redisConnected = true; // Always true for mock client
+
+async function initializeRedis() {
+    try {
+        const realRedisClient = redis.createClient({
+            url: process.env.REDIS_URL,
+            password: process.env.REDIS_PASSWORD,
+        });
+
+        realRedisClient.on('error', (error) => {
+            console.error('[REDIS] Connection error:', error);
+        });
+
+        await realRedisClient.connect();
+        redisClient = realRedisClient;
+        redisConnected = true;
+        console.log('[REDIS] Connected successfully');
+    } catch (error) {
+        console.error('[REDIS] Failed to connect:', error);
+        console.log('[REDIS] Using in-memory storage as fallback');
+        redisClient = mockRedisClient;
+        redisConnected = true; // Still true because we have fallback
+    }
+}
 
 ////////////////////////////////////////////////////////////////
 
@@ -49,24 +91,26 @@ async function createUserProfile(walletAddress, cryptoSelected) {
 
 async function onAuthentication(walletAddress, walletSelected, cryptoSelected, authToken) {
     try {
-        // Fetch all active sessions for the wallet from Redis
-        const activeSessions = await redisClient.keys(`auth_token_${walletAddress}_*`);
+        if (redisConnected && redisClient) {
+            // Fetch all active sessions for the wallet from Redis
+            const activeSessions = await redisClient.keys(`auth_token_${walletAddress}_*`);
 
-        // Invalidate all previous sessions except the current one
-        for (const sessionKey of activeSessions) {
-            if (!sessionKey.endsWith(authToken)) {
-                await redisClient.del(sessionKey);
+            // Invalidate all previous sessions except the current one
+            for (const sessionKey of activeSessions) {
+                if (!sessionKey.endsWith(authToken)) {
+                    await redisClient.del(sessionKey);
+                }
             }
+
+            // Log the new session in Redis
+            const sessionKey = `auth_token_${walletAddress}_${authToken}`;
+            await redisClient.set(sessionKey, JSON.stringify({ walletSelected, cryptoSelected }), {
+                EX: 900 // Set expiration to 15 minutes (900 seconds)
+            });
         }
 
         // Disconnect all WebSocket connections for the wallet
         disconnectAllSocketsForWallet(walletAddress);
-
-        // Log the new session in Redis
-        const sessionKey = `auth_token_${walletAddress}_${authToken}`;
-        await redisClient.set(sessionKey, JSON.stringify({ walletSelected, cryptoSelected }), {
-            EX: 900 // Set expiration to 15 minutes (900 seconds)
-        });
 
     } catch (error) {
         console.error('[AUTH] Error during authentication:', error);
@@ -158,6 +202,8 @@ export {
     createUserProfile,
     logAuthentication,
     redisClient,
+    redisConnected,
+    initializeRedis,
     updateWalletAndCrypto,
     addCoin,
     subCoin,

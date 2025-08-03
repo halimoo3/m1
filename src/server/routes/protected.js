@@ -5,8 +5,10 @@ import rateLimit from 'express-rate-limit';
 import { authenticateJWT, revokeJWT } from '../scripts/jwt.js';
 import { disconnectAllSocketsForWallet } from '../scripts/websocketServer.js';
 import { logAuthentication, updateWalletAndCrypto, getCoin } from '../scripts/data.js';
+import { executeUnifiedTransaction } from '../scripts/unifiedTransactionHandler.js';
 import { v4 as uuidv4 } from 'uuid';
 import nodemailer from 'nodemailer';
+import transactionCallbackRoutes from './transactionCallbackSimple.js';
 ////////////////////////////////////////////////////////////////////////
 
 const authLimiter = rateLimit({
@@ -21,6 +23,9 @@ const CreateProtectedRoutes = (redisClient) => {
   const router = express.Router();
 
   router.use(authenticateJWT);
+
+  // Mount transaction callback routes
+  router.use('/transaction', transactionCallbackRoutes);
 
   router.get('/profile', authLimiter, (req, res) => {
     res.json({ success: true, user: req.user, address: req.user.address });
@@ -89,6 +94,131 @@ const CreateProtectedRoutes = (redisClient) => {
     } catch (error) {
       console.error('[API] Error fetching coin balances:', error);
       res.status(500).json({ error: 'Failed to fetch coin balances' });
+    }
+  });
+
+  // Unified Transaction Handler Endpoint
+  router.post('/transaction/execute', authLimiter, async (req, res) => {
+    try {
+      const {
+        blockchain,
+        recipientAddress,
+        amount,
+        walletType,
+        transactionData // Contains signed transaction or wallet provider info
+      } = req.body;
+
+      const user = req.user;
+      if (!user || !user.address) {
+        return res.status(401).json({ error: 'Unauthorized: User not authenticated' });
+      }
+
+      // Validate required parameters
+      if (!blockchain || !amount || !transactionData) {
+        return res.status(400).json({
+          error: 'Missing required parameters: blockchain, amount, or transactionData'
+        });
+      }
+
+      if (amount <= 0) {
+        return res.status(400).json({ error: 'Amount must be greater than 0' });
+      }
+
+      // Emit transaction started event via enhanced WebSocket system
+      if (global.io) {
+        global.io.emit('transaction_status_update', {
+          txId: `tx_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          userId: user.address,
+          status: 'confirming',
+          blockchain,
+          amount,
+          walletType,
+          timestamp: new Date().toISOString()
+        });
+      }
+
+      // Execute unified transaction
+      const result = await executeUnifiedTransaction({
+        blockchain: blockchain.toLowerCase(),
+        recipientAddress,
+        amount,
+        senderAddress: user.address,
+        walletType,
+        transactionData
+      });
+
+      if (result.success) {
+        console.log(`[UNIFIED_TRANSACTION] Success: ${result.txHash} on ${blockchain}`);
+
+        // Emit success event with enhanced data
+        if (global.io) {
+          global.io.emit('transaction_completed', {
+            userId: user.address,
+            success: true,
+            txHash: result.txHash,
+            blockchain,
+            amount,
+            walletType,
+            gasUsed: result.gasUsed,
+            blockNumber: result.blockNumber,
+            confirmations: result.confirmations,
+            networkFee: result.networkFee,
+            data: result,
+            timestamp: new Date().toISOString()
+          });
+        }
+
+        res.json({
+          success: true,
+          transaction: result,
+          message: `Transaction completed successfully on ${blockchain}`
+        });
+      } else {
+        console.error(`[UNIFIED_TRANSACTION] Failed: ${result.error}`);
+
+        // Emit failure event with enhanced error data
+        if (global.io) {
+          global.io.emit('transaction_completed', {
+            userId: user.address,
+            success: false,
+            error: result.error,
+            errorCode: result.errorCode,
+            errorCategory: result.errorCategory,
+            blockchain,
+            amount,
+            walletType,
+            timestamp: new Date().toISOString()
+          });
+        }
+
+        res.status(400).json({
+          success: false,
+          error: result.error,
+          blockchain
+        });
+      }
+
+    } catch (error) {
+      console.error('[UNIFIED_TRANSACTION] Server error:', error);
+
+      // Emit error event with enhanced error information
+      if (global.io) {
+        global.io.emit('transaction_completed', {
+          userId: req.user?.address,
+          success: false,
+          error: error.message,
+          errorType: 'SERVER_ERROR',
+          blockchain: req.body?.blockchain,
+          amount: req.body?.amount,
+          walletType: req.body?.walletType,
+          timestamp: new Date().toISOString()
+        });
+      }
+
+      res.status(500).json({
+        error: 'Transaction execution failed',
+        details: error.message
+      });
     }
   });
 

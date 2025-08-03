@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transaction Logging System Test</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-section {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+            font-size: 14px;
+        }
+        .button:hover {
+            background: #0056b3;
+        }
+        .button.success {
+            background: #28a745;
+        }
+        .button.danger {
+            background: #dc3545;
+        }
+        .button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .log-output {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 15px;
+            margin-top: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            max-height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+        .status {
+            padding: 8px 12px;
+            border-radius: 4px;
+            margin: 5px 0;
+            font-weight: bold;
+        }
+        .status.success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .status.info {
+            background: #d1ecf1;
+            color: #0c5460;
+            border: 1px solid #bee5eb;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin: 15px 0;
+        }
+        .stat-card {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            text-align: center;
+            border: 1px solid #dee2e6;
+        }
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #007bff;
+        }
+        .stat-label {
+            font-size: 12px;
+            color: #6c757d;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-top: 5px;
+        }
+        .loading {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #007bff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-right: 8px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🧪 Transaction Logging System Test Suite</h1>
+        <p>Comprehensive testing for the frontend transaction logging system across all supported blockchains.</p>
+    </div>
+
+    <div class="test-section">
+        <h2>Quick Test</h2>
+        <p>Run a basic test to verify the logging system is working correctly.</p>
+        <button id="quickTestBtn" class="button">Run Quick Test</button>
+        <div id="quickTestStatus"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Full Test Suite</h2>
+        <p>Run comprehensive tests across all blockchains and features.</p>
+        <button id="fullTestBtn" class="button">Run Full Test Suite</button>
+        <button id="clearLogsBtn" class="button danger">Clear All Logs</button>
+        <div id="fullTestStatus"></div>
+        <div id="testProgress"></div>
+    </div>
+
+    <div class="grid">
+        <div class="test-section">
+            <h2>Transaction Statistics</h2>
+            <button id="refreshStatsBtn" class="button">Refresh Stats</button>
+            <div id="statsContainer" class="stats">
+                <!-- Stats will be populated here -->
+            </div>
+        </div>
+
+        <div class="test-section">
+            <h2>Manual Test Actions</h2>
+            <button id="addTransactionBtn" class="button">Add Test Transaction</button>
+            <button id="addErrorBtn" class="button">Add Error Transaction</button>
+            <button id="addMultiBlockchainBtn" class="button">Add Multi-Blockchain</button>
+            <button id="exportLogsBtn" class="button success">Export Logs (JSON)</button>
+            <button id="exportCsvBtn" class="button success">Export Logs (CSV)</button>
+        </div>
+    </div>
+
+    <div class="test-section">
+        <h2>Test Output</h2>
+        <button id="clearOutputBtn" class="button">Clear Output</button>
+        <div id="testOutput" class="log-output">Ready to run tests...\n</div>
+    </div>
+
+    <div class="test-section">
+        <h2>Live Transaction Logs</h2>
+        <button id="refreshLogsBtn" class="button">Refresh Logs</button>
+        <div id="transactionLogs" class="log-output">No logs yet...\n</div>
+    </div>
+
+    <!-- Include Pinia and Vue for the stores -->
+    <script type="module">
+        import { createPinia } from 'https://unpkg.com/pinia@2.1.7/dist/pinia.esm-browser.js';
+        import { createApp } from 'https://unpkg.com/vue@3.3.8/dist/vue.esm-browser.js';
+
+        // Create a minimal Vue app to initialize Pinia
+        const app = createApp({});
+        const pinia = createPinia();
+        app.use(pinia);
+        
+        // Initialize the app
+        app.mount('#app');
+
+        // Import our test modules
+        import testSuite from './scripts/testTransactionLogging.js';
+        import { useTransactionStatusStore } from './stores/transactionStatus.js';
+
+        // Get store instance
+        const statusStore = useTransactionStatusStore();
+
+        // Test output utilities
+        function logToOutput(message, type = 'info') {
+            const output = document.getElementById('testOutput');
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = {
+                info: '[INFO]',
+                success: '[SUCCESS]',
+                error: '[ERROR]',
+                warn: '[WARN]'
+            }[type] || '[INFO]';
+            
+            const line = `${timestamp} ${prefix} ${message}\n`;
+            output.textContent += line;
+            output.scrollTop = output.scrollHeight;
+        }
+
+        function showStatus(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            element.innerHTML = `<div class="status ${type}">${message}</div>`;
+        }
+
+        function setLoading(buttonId, loading = true) {
+            const button = document.getElementById(buttonId);
+            if (loading) {
+                button.disabled = true;
+                button.innerHTML = '<div class="loading"></div>' + button.textContent;
+            } else {
+                button.disabled = false;
+                button.innerHTML = button.textContent.replace(/^.*?(?=[A-Z])/, '');
+            }
+        }
+
+        // Update statistics display
+        function updateStats() {
+            const stats = statusStore.logStatistics;
+            const logsCount = statusStore.allTransactionLogs.length;
+            
+            const statsHtml = `
+                <div class="stat-card">
+                    <div class="stat-value">${logsCount}</div>
+                    <div class="stat-label">Total Logs</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${stats.successful}</div>
+                    <div class="stat-label">Successful</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${stats.failed}</div>
+                    <div class="stat-label">Failed</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${stats.pending}</div>
+                    <div class="stat-label">Pending</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value">${stats.successRate}%</div>
+                    <div class="stat-label">Success Rate</div>
+                </div>
+            `;
+            
+            document.getElementById('statsContainer').innerHTML = statsHtml;
+        }
+
+        // Update logs display
+        function updateLogs() {
+            const logs = statusStore.allTransactionLogs.slice(0, 20); // Show last 20
+            let logsText = '';
+            
+            if (logs.length === 0) {
+                logsText = 'No transaction logs yet...\n';
+            } else {
+                logs.forEach(log => {
+                    const timestamp = new Date(log.timestamp).toLocaleTimeString();
+                    const status = log.status.toUpperCase().padEnd(8);
+                    const blockchain = log.blockchain.toUpperCase().padEnd(8);
+                    const amount = String(log.amount).padEnd(8);
+                    
+                    logsText += `${timestamp} [${status}] ${blockchain} ${amount} ${log.txHash || 'pending'}\n`;
+                });
+            }
+            
+            document.getElementById('transactionLogs').textContent = logsText;
+        }
+
+        // Event handlers
+        document.getElementById('quickTestBtn').addEventListener('click', async () => {
+            setLoading('quickTestBtn', true);
+            logToOutput('Starting quick test...', 'info');
+            
+            try {
+                const success = testSuite.quickTest();
+                showStatus('quickTestStatus', 
+                    success ? 'Quick test passed! ✅' : 'Quick test failed! ❌', 
+                    success ? 'success' : 'error'
+                );
+                logToOutput(`Quick test ${success ? 'PASSED' : 'FAILED'}`, success ? 'success' : 'error');
+                updateStats();
+                updateLogs();
+            } catch (error) {
+                showStatus('quickTestStatus', `Quick test error: ${error.message}`, 'error');
+                logToOutput(`Quick test error: ${error.message}`, 'error');
+            } finally {
+                setLoading('quickTestBtn', false);
+            }
+        });
+
+        document.getElementById('fullTestBtn').addEventListener('click', async () => {
+            setLoading('fullTestBtn', true);
+            logToOutput('Starting full test suite...', 'info');
+            showStatus('fullTestStatus', 'Running comprehensive tests...', 'info');
+            
+            try {
+                const results = await testSuite.runTransactionLoggingTests();
+                const passed = results.summary.passedTests;
+                const total = results.summary.totalTests;
+                const success = passed === total;
+                
+                showStatus('fullTestStatus', 
+                    `Test suite completed: ${passed}/${total} tests passed ${success ? '✅' : '❌'}`, 
+                    success ? 'success' : 'error'
+                );
+                
+                logToOutput(`Full test suite completed: ${passed}/${total} tests passed`, 
+                    success ? 'success' : 'error');
+                
+                // Show detailed results
+                results.details.forEach(testGroup => {
+                    logToOutput(`${testGroup.testName}: ${testGroup.passed ? 'PASSED' : 'FAILED'}`, 
+                        testGroup.passed ? 'success' : 'error');
+                });
+                
+                updateStats();
+                updateLogs();
+            } catch (error) {
+                showStatus('fullTestStatus', `Test suite error: ${error.message}`, 'error');
+                logToOutput(`Test suite error: ${error.message}`, 'error');
+            } finally {
+                setLoading('fullTestBtn', false);
+            }
+        });
+
+        document.getElementById('clearLogsBtn').addEventListener('click', () => {
+            statusStore.clearTransactionLogs();
+            statusStore.clearAllTransactions();
+            logToOutput('All logs and transactions cleared', 'info');
+            updateStats();
+            updateLogs();
+        });
+
+        document.getElementById('addTransactionBtn').addEventListener('click', () => {
+            const txId = statusStore.addTransaction({
+                blockchain: 'ethereum',
+                walletType: 'metamask',
+                amount: Math.random() * 0.1,
+                recipientAddress: '0x742d35Cc6634C0532925a3b8D0b6A76881f20612',
+                senderAddress: '0x123...abc'
+            });
+            
+            // Simulate transaction lifecycle
+            setTimeout(() => {
+                statusStore.markTransactionPending(txId, '0xabc123...', 'ethereum');
+                setTimeout(() => {
+                    if (Math.random() > 0.3) {
+                        statusStore.markTransactionSuccess(txId, { confirmations: 1 });
+                    } else {
+                        statusStore.markTransactionFailed(txId, 'Simulated test failure');
+                    }
+                    updateStats();
+                    updateLogs();
+                }, 1000);
+            }, 500);
+            
+            logToOutput(`Added test transaction: ${txId}`, 'info');
+        });
+
+        document.getElementById('addErrorBtn').addEventListener('click', () => {
+            const txId = statusStore.addTransaction({
+                blockchain: 'solana',
+                walletType: 'phantom',
+                amount: 0.01,
+                recipientAddress: 'GtKKJKbgPJVFUqgV1DMQc9QZv4N9MmfEpKn7rYVr1BxU',
+                senderAddress: 'HJKRHdgqcHMr8aVy1FnhE5P2QG...'
+            });
+            
+            statusStore.markTransactionFailed(txId, 'Test error: Network timeout');
+            logToOutput(`Added error transaction: ${txId}`, 'warn');
+            updateStats();
+            updateLogs();
+        });
+
+        document.getElementById('addMultiBlockchainBtn').addEventListener('click', () => {
+            const blockchains = ['ethereum', 'solana', 'bitcoin', 'aptos', 'cardano', 'sui'];
+            
+            blockchains.forEach((blockchain, index) => {
+                setTimeout(() => {
+                    const txId = statusStore.addTransaction({
+                        blockchain,
+                        walletType: 'test',
+                        amount: 0.001 * (index + 1),
+                        recipientAddress: 'test-address',
+                        senderAddress: 'test-sender'
+                    });
+                    
+                    if (Math.random() > 0.5) {
+                        statusStore.markTransactionSuccess(txId, { confirmations: 1 });
+                    } else {
+                        statusStore.markTransactionFailed(txId, `${blockchain} test failure`);
+                    }
+                    
+                    if (index === blockchains.length - 1) {
+                        updateStats();
+                        updateLogs();
+                    }
+                }, index * 200);
+            });
+            
+            logToOutput('Added multi-blockchain test transactions', 'info');
+        });
+
+        document.getElementById('exportLogsBtn').addEventListener('click', () => {
+            const data = statusStore.exportTransactionLogs('json');
+            const blob = new Blob([data], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `transaction-logs-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            logToOutput('JSON export downloaded', 'success');
+        });
+
+        document.getElementById('exportCsvBtn').addEventListener('click', () => {
+            const data = statusStore.exportTransactionLogs('csv');
+            const blob = new Blob([data], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `transaction-logs-${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            logToOutput('CSV export downloaded', 'success');
+        });
+
+        document.getElementById('refreshStatsBtn').addEventListener('click', updateStats);
+        document.getElementById('refreshLogsBtn').addEventListener('click', updateLogs);
+
+        document.getElementById('clearOutputBtn').addEventListener('click', () => {
+            document.getElementById('testOutput').textContent = 'Output cleared...\n';
+        });
+
+        // Initial update
+        updateStats();
+        updateLogs();
+        
+        logToOutput('Transaction Logging Test Suite loaded and ready!', 'success');
+    </script>
+
+    <!-- Hidden div for Vue app mount -->
+    <div id="app" style="display: none;"></div>
+</body>
+</html>
