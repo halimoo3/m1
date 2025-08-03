@@ -11,7 +11,8 @@
   "scripts": {
     "kill": "taskkill /F /IM postgres.exe /IM redis-server.exe /IM node.exe /IM vite.exe",
     "start": "node scripts/start-project.js",
-    "dev": "concurrently -k -s first \"node scripts/start-redis.js\" \"node src/server/backend.js\" \"vite\"",
+    "dev": "concurrently -k -s first \"node src/server/backend.js\" \"vite\"",
+    "dev:with-redis": "concurrently -k -s first \"node scripts/start-redis.js\" \"node src/server/backend.js\" \"vite\"",
     "dev:simple": "concurrently -k -s first \"node src/server/backend.js\" \"vite\"",
     "redis:start": "node scripts/start-redis.js",
     "redis:stop": "redis-cli -a password shutdown",
